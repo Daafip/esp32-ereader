@@ -123,6 +123,7 @@ constexpr int kPowerOffPulsePin = -1;
 // --- Battery ----------------------------------------------------------------------
 constexpr int kBatAdc = 0;            // onboard divider (DFRobot wiki). SPEC
 constexpr int kBatDividerNum = 2;     // 4230 mV with a full cell. TESTED
+constexpr int kChargePin = -1;        // no charger status GPIO known: told from the voltage
 
 // --- Reader geometry: must match bookprep's "7.5in" and "7.5in-landscape" screens ---
 constexpr const char *kScreenId = "7.5in";

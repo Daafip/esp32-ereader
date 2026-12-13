@@ -772,6 +772,89 @@ static void test_battery_percent() {
   }
 }
 
+// Readings every 3 minutes (the charge check), as the reader takes them asleep.
+static void test_charging_plug_in_and_full() {
+  ChargeTracker t{};
+  uint32_t now = 1000;
+  TEST_ASSERT_FALSE(trackCharging(t, 3760, now));  // the first reading: nothing to compare
+  TEST_ASSERT_FALSE(trackCharging(t, 3755, now += 180));
+  TEST_ASSERT_FALSE(trackCharging(t, 3760, now += 180));  // noise
+  TEST_ASSERT_TRUE(trackCharging(t, 3850, now += 180));   // plugged in: the charge current lifts it
+  for (uint32_t mv = 3865; mv <= 4200; mv += 15) TEST_ASSERT_TRUE(trackCharging(t, mv, now += 180));
+  // the charger holds 4.2 V: charging until it stays there kChargeQuietS
+  const uint32_t top = now;  // the last rise (4195)
+  while (now + 180 - top < kChargeQuietS) TEST_ASSERT_TRUE(trackCharging(t, 4200, now += 180));
+  TEST_ASSERT_FALSE(trackCharging(t, 4200, now += 180));
+  // full and still plugged in, or unplugged: no new start from a full cell
+  TEST_ASSERT_FALSE(trackCharging(t, 4180, now += 180));
+  TEST_ASSERT_FALSE(trackCharging(t, 4195, now += 180));
+  TEST_ASSERT_FALSE(trackCharging(t, 4140, now += 3600));
+  TEST_ASSERT_FALSE(trackCharging(t, 4150, now += 180));
+}
+
+static void test_charging_slow() {
+  // A big cell on a weak charger: 10 mV per quarter of an hour in the flat part.
+  ChargeTracker t{};
+  uint32_t now = 0;
+  trackCharging(t, 3780, now);
+  TEST_ASSERT_TRUE(trackCharging(t, 3835, now += 180));
+  for (uint32_t mv = 3835; mv < 3950; mv += 2) TEST_ASSERT_TRUE(trackCharging(t, mv, now += 180));
+}
+
+static void test_charging_unplugged() {
+  ChargeTracker t{};
+  uint32_t now = 50;
+  trackCharging(t, 3700, now);
+  TEST_ASSERT_TRUE(trackCharging(t, 3800, now += 60));  // a page turn after plugging in
+  TEST_ASSERT_TRUE(trackCharging(t, 3820, now += 180));
+  TEST_ASSERT_TRUE(trackCharging(t, 3790, now += 180));   // within the noise
+  TEST_ASSERT_FALSE(trackCharging(t, 3760, now += 180));  // the charge current is gone
+  TEST_ASSERT_FALSE(trackCharging(t, 3755, now += 180));
+  TEST_ASSERT_TRUE(trackCharging(t, 3820, now += 180));   // plugged in again
+}
+
+static void test_charging_ended_asleep() {
+  // Charged while the reader slept, unplugged, then a button: no bolt for a full cell...
+  ChargeTracker t{};
+  trackCharging(t, 3700, 0);
+  TEST_ASSERT_FALSE(trackCharging(t, 4180, 8 * 3600));
+  TEST_ASSERT_FALSE(trackCharging(t, 4120, 9 * 3600));  // and none as it runs down again
+  TEST_ASSERT_FALSE(trackCharging(t, 4100, 10 * 3600));
+  // ...a partial charge looks like one: it ends after kChargeQuietS without a rise.
+  ChargeTracker p{};
+  trackCharging(p, 3700, 0);
+  uint32_t now = 8 * 3600;
+  TEST_ASSERT_TRUE(trackCharging(p, 3950, now));
+  while (trackCharging(p, 3948, now += 180)) TEST_ASSERT_TRUE(now - 8 * 3600 <= kChargeQuietS);
+  TEST_ASSERT_FALSE(trackCharging(p, 3945, now += 180));
+}
+
+static void test_charging_discharge_noise() {
+  // Running down slowly with +-10 mV of noise, and once in a while 25 mV back on top
+  // (the cell recovering from Wi-Fi): never charging.
+  ChargeTracker t{};
+  uint32_t now = 0;
+  const int noise[] = {0, 10, -10, 5, -5, 10, 35, -5};
+  for (int i = 0; i < 2000; i++) {
+    const uint32_t mv = uint32_t(4100 - i / 8 + noise[i % 8]);
+    TEST_ASSERT_FALSE(trackCharging(t, mv, now += 30));
+  }
+}
+
+static void test_charging_no_battery_and_clock() {
+  ChargeTracker t{};
+  trackCharging(t, 3700, 100);
+  TEST_ASSERT_TRUE(trackCharging(t, 3800, 200));
+  TEST_ASSERT_FALSE(trackCharging(t, 0, 300));  // the battery taken out: start over
+  TEST_ASSERT_EQUAL(0, t.baseMv);
+  TEST_ASSERT_FALSE(trackCharging(t, 3800, 400));
+  TEST_ASSERT_TRUE(trackCharging(t, 3860, 500));
+  // The clock set back (the page sets it): counting starts again, no false end.
+  TEST_ASSERT_TRUE(trackCharging(t, 3862, 50));
+  TEST_ASSERT_TRUE(trackCharging(t, 3864, 50 + kChargeQuietS - 1));
+  TEST_ASSERT_FALSE(trackCharging(t, 3864, 50 + kChargeQuietS));
+}
+
 // --- text_util --------------------------------------------------------------
 
 static void test_utf8_decode() {
@@ -1656,6 +1739,12 @@ int main() {
   RUN_TEST(test_reading_tap_zones);
   RUN_TEST(test_refresh_policy);
   RUN_TEST(test_battery_percent);
+  RUN_TEST(test_charging_plug_in_and_full);
+  RUN_TEST(test_charging_slow);
+  RUN_TEST(test_charging_unplugged);
+  RUN_TEST(test_charging_ended_asleep);
+  RUN_TEST(test_charging_discharge_noise);
+  RUN_TEST(test_charging_no_battery_and_clock);
   RUN_TEST(test_utf8_decode);
   RUN_TEST(test_ascii_fold);
   RUN_TEST(test_fit_text);

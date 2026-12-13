@@ -65,6 +65,7 @@ constexpr int kBtnBoot = 0;           // BOOT, RTC GPIO11: V2.4 only (not used b
 // --- Battery ----------------------------------------------------------------
 constexpr int kBatAdc = 35;           // ADC1_CH7, input-only. SCHEMATIC
 constexpr int kBatDividerNum = 2;     // R42/R43 = 100k/100k -> Vbat = 2 x Vpin. SCHEMATIC
+constexpr int kChargePin = -1;        // charger status not on a GPIO: told from the voltage
 
 // --- Reader geometry: must match bookprep's "t5-213" screen / the .t5b header --
 constexpr const char *kScreenId = "t5-213";

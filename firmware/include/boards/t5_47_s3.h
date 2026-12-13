@@ -63,6 +63,7 @@ constexpr bool kSdSharedSpi = false;
 // --- Battery --------------------------------------------------------------------
 constexpr int kBatAdc = 14;          // ADC2_CH3: read before Wi-Fi starts. LILYGO
 constexpr int kBatDividerNum = 2;    // LilyGo examples: Vbat = 2 x Vpin. LILYGO
+constexpr int kChargePin = -1;       // no charger status GPIO known: told from the voltage
 
 // --- Reader geometry: must match bookprep's "4.7in" screen / the .t5b header -----
 constexpr const char *kScreenId = "4.7in";

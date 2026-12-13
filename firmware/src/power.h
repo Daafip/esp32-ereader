@@ -26,6 +26,10 @@ const char *wakeName(Wake w);
 // reading is meaningless (no battery, USB only).
 uint32_t batteryMv();
 
+// The charger's status pin (kChargePin, M5PaperS3): 1 charging, 0 not; -1 the board
+// has none (the app tells it from the voltage, policy.h trackCharging()).
+int chargeStatus();
+
 // Light sleep until a touch or button, or after `timerSeconds` (0 = no timer).
 // Returns true when woken by input, false by the timer. Boards that nap between
 // pages (kNapBetweenPages).

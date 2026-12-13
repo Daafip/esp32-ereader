@@ -357,6 +357,22 @@ carries both; the chapter is used when both copies have as many contents entries
 Open for David: always ask before the page jumps (built so), or go forward without asking
 as KOReader can; the broker password in the settings backup (built so, as the Wi-Fi's).
 
+## Phase 16 — Charging indicator (2026-12-13)
+
+David: "add a charging indicator. when charging update the charging state every 3min."
+
+Only the M5PaperS3 has its charger's status on a GPIO (GPIO4, from M5Unified). The
+T5-2.13's pin table (schematic) has none, nor do the FireBeetle's and T5-4.7"'s known
+pins, nor M5Unified's M5Paper: those tell charging from the battery voltage. A sleeping
+reader can't see the cable go in (nothing wakes it), so the bolt comes at the next wake.
+
+- [x] `trackCharging()` in `lib/core/src/policy.*`: charging = a rise of 50 mV over the lowest reading since, below 4150 mV (a charge that ended while asleep isn't one); ends with a 40 mV drop (unplugged) or 20 min without a 10 mV rise (full, or not a charge). State in RTC memory. 6 Unity tests (plug in, slow charger, unplug, charged while asleep, noise and recovery, no battery, clock set back)
+- [x] `kChargePin` in every board header (M5PaperS3: 4, the rest -1); `power::chargeStatus()`
+- [x] UI: `ui::Battery` (level + charging) instead of a bare percentage; a 5 x 8 bolt beside the battery icon in the status bar, headers, sleep screens and Wi-Fi screen; About: "charging" / "laadt op". The existing ui-preview screens stay pixel-identical on all five boards; new 45-51
+- [x] Every 3 minutes while charging, asleep on a page (status bar *full*) or a sleep screen with the battery: deep sleep with a timer (`rtc.chargeCheck`; what is left of the idle timer in `rtc.idleLeftS`), or the nap's light-sleep timer (7.5", M5). A partial refresh only when the bolt, the icon's bars (page) or the percentage (sleep screen) changed; the 7.5" and T5-4.7" redraw the old image first. A press during that refresh is handled as a wake's. `kRtcMagic` changed
+- [x] `docs/usage.md`, `docs/checkpoints.md` → "Charging indicator", `docs/hardware-m5paper.md`
+- [ ] 🧑 On the boards: does the bolt come and go as it should, and are the thresholds right (`docs/checkpoints.md` → "Charging indicator")
+
 ---
 
 ## Decisions

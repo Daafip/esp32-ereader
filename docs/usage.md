@@ -352,6 +352,20 @@ on the Wi-Fi page.
 
 Below 3.4 V the reader shows "Battery low" and stays asleep until charged.
 
+**Charging.** While the battery charges, a bolt shows beside the battery icon (status
+bar, menus, sleep screen), and About says "charging". While the reader sleeps on a page
+or sleep screen that shows the battery, it wakes every 3 minutes to bring the battery up
+to date: a partial refresh, only when the icon, the percentage or the bolt has changed.
+Not on a full-screen sleep picture or with the status bar set to minimal or hidden, which
+show no battery. The M5 boards update only between pages: switched off, nothing runs.
+
+Only the M5PaperS3 has a charger signal. The other boards tell charging from the
+battery voltage, which climbs while charging. So the bolt comes at the first wake
+after plugging in (a page turn or a button: a sleeping reader can't notice the
+cable), possibly a little later with a slow charger. It goes about 20 minutes after
+the battery is full, and at the next check after unplugging. A battery that is about
+full (95 %) gets no bolt.
+
 ### Lock
 
 Locked, the reader ignores every press (in a bag, in a pocket) except the unlock

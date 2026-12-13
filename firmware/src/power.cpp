@@ -77,6 +77,13 @@ uint32_t batteryMv() {
   return sum / 16 * kBatDividerNum;
 }
 
+int chargeStatus() {
+  if (kChargePin < 0) return -1;
+  pinMode(kChargePin, INPUT_PULLUP);  // open drain, low while charging
+  delayMicroseconds(100);             // the pull-up settles
+  return digitalRead(kChargePin) == LOW ? 1 : 0;
+}
+
 bool lightSleep(uint32_t timerSeconds) {
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
   enableInputWakeup();

@@ -69,14 +69,19 @@ enum class Screen : uint8_t {
 };
 
 // What the panel shows and where we are, kept through deep sleep (RTC RAM).
-constexpr uint32_t kRtcMagic = 0x54354234;  // changed with the layout below
+constexpr uint32_t kRtcMagic = 0x54354235;  // changed with the layout below
 struct RtcState {
   uint32_t magic;
   char bookPath[128];
   uint32_t page;
   int32_t chapter;
   Screen screen;
-  int8_t pageBattery;  // battery % in the status bar of the page shown
+  int8_t shownBattery;  // battery % the page or sleep screen shown was drawn with
+  bool shownCharging;   // ... and whether with the charging bolt
+  bool sleepBattery;    // the sleep screen shown has the battery (not a picture)
+  ChargeTracker charge; // charging, told from the voltage (boards without a status pin)
+  bool chargeCheck;     // the deep-sleep timer is a charge check, not the idle timer
+  uint32_t idleLeftS;   // the idle timer: seconds to go after that one (0 = none)
   uint32_t wakes;
   uint32_t imageMs;    // app start -> image refreshed, last time
   ReadingStats stats;  // flushed to NVS every kStatsFlushPages pages and before sleep
@@ -100,6 +105,10 @@ PageList marks;  // bookmarks of the open book
 uint32_t page = 0;
 uint32_t batteryMv = 0;
 int batteryPct = -1;
+bool charging = false;
+// While charging, the battery on a page or sleep screen is brought up to date this
+// often while the reader sleeps (deep sleep with a timer, or a nap between pages).
+constexpr uint32_t kChargeCheckS = 3 * 60;
 bool locked = false;
 Screen screen = Screen::None;
 ListModel list;
@@ -210,6 +219,52 @@ void setLocked(bool on) {
   prefs::setLocked(on);
 }
 
+// --- charging ------------------------------------------------------------------
+
+ui::Battery currentBattery() { return {batteryPct, charging}; }
+
+// The page or sleep screen now going on the panel shows the battery of now.
+void noteShownBattery() {
+  rtc.shownBattery = int8_t(batteryPct);
+  rtc.shownCharging = charging;
+}
+
+// The page or sleep screen on the panel shows the battery: a page with the full status
+// bar, or a sleep screen that isn't a picture. Only those get charge checks.
+bool batteryOnPanel() {
+  if (rtc.shownBattery < 0) return false;
+  if (rtc.screen == Screen::Reading) return settings.statusBar == StatusBarMode::Full;
+  return rtc.screen == Screen::Sleeping && rtc.sleepBattery;
+}
+
+// The battery there looks different now: the bolt, the icon's bars (a page) or the
+// percentage (sleep screen).
+bool batteryOnPanelChanged() {
+  if (rtc.shownCharging != charging) return true;
+  if (rtc.screen == Screen::Reading) {
+    return ui::batteryBars(rtc.shownBattery) != ui::batteryBars(batteryPct);
+  }
+  return rtc.shownBattery != batteryPct;
+}
+
+// The deep-sleep timer: the idle timer (rtc.idleLeftS), or sooner a charge check while
+// charging with the battery on the panel; what is left of the idle timer stays there.
+uint32_t sleepTimer() {
+  rtc.chargeCheck = charging && batteryOnPanel() &&
+                    (rtc.idleLeftS == 0 || rtc.idleLeftS > kChargeCheckS);
+  const uint32_t t = rtc.chargeCheck ? kChargeCheckS : rtc.idleLeftS;
+  if (rtc.idleLeftS) rtc.idleLeftS -= t;
+  return t;
+}
+
+// Deep sleep with the panel as it is, the idle timer and the charge checks (the M5
+// boards switch off instead: no timers).
+[[noreturn]] void sleepOn() {
+  display::sleep(rtc.screen == Screen::Reading && settings.wakeRefresh == WakeRefresh::Retain);
+  input::waitAllReleased();
+  power::deepSleep(sleepTimer());
+}
+
 // --- sleep -------------------------------------------------------------------
 
 int percentRead() {
@@ -219,32 +274,36 @@ int percentRead() {
 
 void showReading(Refresh requested);
 
-// The next sleep picture of a shape (in turn) into `out`; false: none.
-bool readNextPicture(storage::PictureShape shape, uint8_t *out, size_t size) {
+// The next sleep picture of a shape (in turn) into `out`, or with `again` the one
+// shown last; false: none.
+bool readPicture(storage::PictureShape shape, uint8_t *out, size_t size, bool again) {
   const int n = storage::pictureCount(shape);
   if (n <= 0) return false;
-  const uint32_t i = prefs::nextPicture() % uint32_t(n);
+  uint32_t next = prefs::nextPicture();
+  if (again && next) next--;
+  const uint32_t i = next % uint32_t(n);
   fs::File f = storage::files().open(storage::picturePath(shape, int(i)), FILE_READ);
   const bool ok = f && f.read(out, size) == size;
   if (f) f.close();
-  if (ok) prefs::setNextPicture(i + 1);
+  if (ok && !again) prefs::setNextPicture(i + 1);
   return ok;
 }
 
 // The sleep screen of the "Sleep screen" setting into the framebuffer: a picture
 // from /sleep, or title, author and progress (with the cover or a square picture
-// if asked for).
-void drawSleepScreen() {
+// if asked for). `again`: the same picture as last time (a redraw for the battery).
+// Returns whether it shows the battery (not on a full-screen picture).
+bool drawSleepScreen(ui::Battery battery, bool again = false) {
   if (settings.sleepScreen == SleepScreen::Pictures &&
-      readNextPicture(storage::PictureShape::Full, display::framebuffer(), kPageBytes)) {
+      readPicture(storage::PictureShape::Full, display::framebuffer(), kPageBytes, again)) {
     if (locked) ui::lockBadge();
-    return;
+    return false;
   }
   ui::SleepView v;
   v.title = book.isOpen() ? book.header().title : nullptr;
   v.author = book.isOpen() ? book.header().author : nullptr;
   v.percentRead = percentRead();
-  v.batteryPct = batteryPct;
+  v.battery = battery;
   v.locked = locked;
   uint8_t *coverBits = nullptr;
   if (settings.sleepScreen == SleepScreen::Cover && book.isOpen() && book.cover().present) {
@@ -256,13 +315,14 @@ void drawSleepScreen() {
   if (settings.sleepScreen == SleepScreen::PictureBook) {
     pictureBits = static_cast<uint8_t *>(malloc(kSquareBytes));
     if (pictureBits &&
-        readNextPicture(storage::PictureShape::Square, pictureBits, size_t(kSquareBytes))) {
+        readPicture(storage::PictureShape::Square, pictureBits, size_t(kSquareBytes), again)) {
       v.picture = {pictureBits, kSquareSide, kSquareSide, kSquareStride};
     }
   }
   ui::sleepScreen(v);
   free(pictureBits);
   free(coverBits);
+  return true;
 }
 
 void loop_();
@@ -285,9 +345,10 @@ void loop_();
       if (rtc.screen != Screen::Reading || locked) showReading(Refresh::Full);
       setScreen(Screen::Reading);
     } else {
-      drawSleepScreen();
+      rtc.sleepBattery = drawSleepScreen(currentBattery());
       display::show(Refresh::Full);
       setScreen(Screen::Sleeping);
+      noteShownBattery();
     }
   } else if (rtc.screen == Screen::Reading) {
     timer = uint32_t(settings.idleMinutes) * 60;  // the idle timer brings up the sleep screen
@@ -304,17 +365,15 @@ void loop_();
     pendingKey = Key::None;
   }
   syncer::endJoin();
-  const bool reading = rtc.screen == Screen::Reading;
-  display::sleep(reading && settings.wakeRefresh == WakeRefresh::Retain);
-  input::waitAllReleased();
-  power::deepSleep(timer);
+  rtc.idleLeftS = timer;
+  sleepOn();
 }
 
-// Asleep again without touching the screen (locked: a press that doesn't unlock).
+// Asleep again without touching the screen (locked: a press that doesn't unlock). The
+// idle timer is gone; charge checks go on.
 [[noreturn]] void sleepAgain() {
-  display::sleep(rtc.screen == Screen::Reading && settings.wakeRefresh == WakeRefresh::Retain);
-  input::waitAllReleased();
-  power::deepSleep(0);
+  rtc.idleLeftS = 0;
+  sleepOn();
 }
 
 void showMessage(ui::Icon icon, const char *title, const char *line1, const char *line2) {
@@ -361,14 +420,14 @@ const char *chapterTitle(uint32_t n, t5b::TocEntry &entry) {
 }
 
 // Book page n with its status bar into the framebuffer.
-bool drawPage(uint32_t n, int battery) {
+bool drawPage(uint32_t n, ui::Battery battery) {
   if (!book.readPage(n, display::framebuffer())) return false;
   t5b::TocEntry entry;
   ui::StatusView v;
   v.chapter = chapterTitle(n, entry);
   v.page = n;
   v.pageCount = book.pageCount();
-  v.batteryPct = battery;
+  v.battery = battery;
   v.mode = settings.statusBar;
   v.bookmarked = marks.contains(n);
   v.locked = locked;
@@ -400,10 +459,10 @@ void showReading(Refresh requested) {
   // the page that is on the glass again, so this turn can still be partial.
   if (requested == Refresh::Partial && settings.wakeRefresh != WakeRefresh::Full &&
       !display::shownValid() && rtc.screen == Screen::Reading && rtc.page != page &&
-      rtc.page < book.pageCount() && drawPage(rtc.page, rtc.pageBattery)) {
+      rtc.page < book.pageCount() && drawPage(rtc.page, {rtc.shownBattery, rtc.shownCharging})) {
     display::assumeShown();
   }
-  if (!drawPage(page, batteryPct)) {
+  if (!drawPage(page, currentBattery())) {
     showReadError();
     return;
   }
@@ -422,7 +481,7 @@ void showReading(Refresh requested) {
   setScreen(Screen::Reading);
   rtc.page = page;
   rtc.chapter = chapter;
-  rtc.pageBattery = int8_t(batteryPct);
+  noteShownBattery();
   prefs::setBookmark(book.id(), page);
   rtc.imageMs = millis() - turnStartMs;
   const display::Timing t = display::lastTiming();
@@ -432,9 +491,14 @@ void showReading(Refresh requested) {
                 unsigned(t.dataMs), unsigned(t.refreshMs), unsigned(rtc.imageMs));
 }
 
+// At each wake, before anything draws current: level and charging (the charger's
+// status pin, or the voltage's course).
 void readBattery() {
   batteryMv = power::batteryMv();
   batteryPct = batteryMv > kNoBatteryMv ? batteryPercent(batteryMv) : -1;
+  const int pin = power::chargeStatus();
+  const bool rising = trackCharging(rtc.charge, batteryPct >= 0 ? batteryMv : 0, clockNow());
+  charging = batteryPct >= 0 && (pin >= 0 ? pin == 1 : rising);
 }
 
 void showLowBattery() {
@@ -444,28 +508,46 @@ void showLowBattery() {
   setScreen(Screen::LowBattery);
 }
 
+// Below kBatteryLowMv: the low-battery screen, asleep until a button.
+void stopIfBatteryLow() {
+  if (batteryMv <= kNoBatteryMv || batteryMv >= kBatteryLowMv) return;
+  flushStats();
+  if (rtc.screen != Screen::LowBattery) showLowBattery();
+  display::sleep(false);
+  power::deepSleep(0);
+}
+
 // Boards that nap between pages (kNapBetweenPages: M5, 7.5"): light sleep until a
 // touch or button. The idle timer ends in the sleep screen and power-off (M5) or deep
 // sleep. Back in loop(), the touch or press that woke the chip is read as usual and
-// the panel still holds its image.
+// the panel still holds its image. While charging with the battery on the page, the
+// nap wakes every kChargeCheckS and redraws the battery when it looks different.
 void nap() {
   syncer::endJoin();
   display::sleep(true);
   // Touch: a finger still down would wake the chip at once. Buttons are read on:
   // waiting here would swallow a press made just after the page appeared.
   if (kHasTouch) input::waitAllReleased();
-  if (!power::lightSleep(uint32_t(settings.idleMinutes) * 60)) enterSleep(true);
-  turnStartMs = millis();
+  uint32_t idleLeft = uint32_t(settings.idleMinutes) * 60;
+  for (;;) {
+    const bool check = charging && batteryOnPanel() && idleLeft > kChargeCheckS;
+    const uint32_t t = check ? kChargeCheckS : idleLeft;
+    const bool pressed = power::lightSleep(t);
+    if (!pressed && !check) enterSleep(true);  // idle
+    turnStartMs = millis();
+    rtc.wakes++;
+    readBattery();
+    stopIfBatteryLow();
+    if (pressed) break;
+    idleLeft -= t;
+    if (!batteryOnPanelChanged()) continue;
+    showReading(Refresh::Partial);
+    // Pressed during that refresh: loop() takes it. A page that can't be read: awake.
+    if (pendingKey != Key::None || screen != Screen::Reading) break;
+    display::sleep(true);
+  }
   wokeFromNap = true;
   input::markActivity();
-  rtc.wakes++;
-  readBattery();
-  if (batteryMv > kNoBatteryMv && batteryMv < kBatteryLowMv) {
-    flushStats();
-    showLowBattery();
-    display::sleep(false);
-    power::deepSleep(0);
-  }
 }
 
 // After a page is on the panel: sleep right away, or stay awake (setting).
@@ -516,7 +598,7 @@ void mainItem(int i, ui::Item &it, void *) {
 void renderMainMenu() {
   String title = book.isOpen() ? String(book.header().title) : prefs::deviceName();
   if (!title.length()) title = tr(S::Menu);
-  ui::menu(title.c_str(), list, mainItem, nullptr, listNext(), menuHint(S::Open), batteryPct);
+  ui::menu(title.c_str(), list, mainItem, nullptr, listNext(), menuHint(S::Open), currentBattery());
   display::show(menuRefresh());
 }
 
@@ -546,7 +628,8 @@ void chapterItem(int i, ui::Item &it, void *) {
 }
 
 void renderChapters() {
-  ui::menu(tr(S::Chapters), list, chapterItem, nullptr, listNext(), menuHint(S::Go), batteryPct);
+  ui::menu(tr(S::Chapters), list, chapterItem, nullptr, listNext(), menuHint(S::Go),
+           currentBattery());
   display::show(menuRefresh());
 }
 
@@ -573,7 +656,8 @@ void bookmarkItem(int i, ui::Item &it, void *) {
 }
 
 void renderBookmarks() {
-  ui::menu(tr(S::Bookmarks), list, bookmarkItem, nullptr, listNext(), menuHint(S::Go), batteryPct);
+  ui::menu(tr(S::Bookmarks), list, bookmarkItem, nullptr, listNext(), menuHint(S::Go),
+           currentBattery());
   display::show(menuRefresh());
 }
 
@@ -593,7 +677,7 @@ void renderGoTo() {
   snprintf(caption, sizeof(caption), tr(S::PageOf), unsigned(pctToPage(goToPct) + 1),
            unsigned(book.pageCount()));
   ui::valueEditor(tr(S::GoTo), value, caption, goToPct, {Button::Next, "+1", "+10"},
-                  menuHint(S::Go), batteryPct);
+                  menuHint(S::Go), currentBattery());
   display::show(menuRefresh());
 }
 
@@ -653,7 +737,7 @@ void renderLibrary() {
   const ui::Hint hint = libraryFolder.length() || book.isOpen()
                             ? menuHint(S::Open)
                             : ui::Hint{Button::Menu, tr(S::Open), tr(S::MenuAction)};
-  ui::menu(title.c_str(), list, libraryItem, nullptr, listNext(), hint, batteryPct);
+  ui::menu(title.c_str(), list, libraryItem, nullptr, listNext(), hint, currentBattery());
   display::show(menuRefresh());
 }
 
@@ -723,7 +807,7 @@ void openStatistics() {
            unsigned(st.seconds / 60 % 60));
   const char *labels[] = {tr(S::Today), tr(S::Streak), tr(S::DaysRead), tr(S::Total)};
   const char *values[] = {v[0], v[1], v[2], v[3]};
-  ui::details(tr(S::Statistics), labels, values, 4, kNoHint, backHint(), batteryPct);
+  ui::details(tr(S::Statistics), labels, values, 4, kNoHint, backHint(), currentBattery());
   display::show(menuRefresh());
   setScreen(Screen::Statistics);
 }
@@ -734,7 +818,8 @@ void settingItem(int i, ui::Item &it, void *) {
 }
 
 void renderSettings() {
-  ui::menu(tr(S::Settings), list, settingItem, nullptr, listNext(), menuHint(S::Edit), batteryPct);
+  ui::menu(tr(S::Settings), list, settingItem, nullptr, listNext(), menuHint(S::Edit),
+           currentBattery());
   display::show(menuRefresh());
 }
 
@@ -748,8 +833,9 @@ void openAbout() {
   char v[6][72];
   snprintf(v[0], sizeof(v[0]), "%s  \xC2\xB7  %s", FW_VERSION, BOARD_NAME);
   if (batteryPct >= 0) {
-    snprintf(v[1], sizeof(v[1]), "%u.%02u V  \xC2\xB7  %d%%", unsigned(batteryMv / 1000),
-             unsigned(batteryMv % 1000 / 10), batteryPct);
+    snprintf(v[1], sizeof(v[1]), "%u.%02u V  \xC2\xB7  %d%%%s%s", unsigned(batteryMv / 1000),
+             unsigned(batteryMv % 1000 / 10), batteryPct, charging ? "  \xC2\xB7  " : "",
+             charging ? tr(S::Charging) : "");
   } else {
     snprintf(v[1], sizeof(v[1]), "%s", tr(S::UsbPower));
   }
@@ -770,7 +856,7 @@ void openAbout() {
   const char *labels[] = {tr(S::Firmware), tr(S::Battery), tr(S::Book),
                           tr(S::Position), tr(S::Memory),  tr(S::WakeToPage)};
   const char *values[] = {v[0], v[1], v[2], v[3], v[4], v[5]};
-  ui::details(tr(S::About), labels, values, 6, kNoHint, backHint(), batteryPct);
+  ui::details(tr(S::About), labels, values, 6, kNoHint, backHint(), currentBattery());
   display::show(menuRefresh());
   setScreen(Screen::About);
 }
@@ -799,7 +885,7 @@ void renderTransfer() {
     v = {qr, step, tr(S::OpenThePage), tr(S::Address), t.address, tr(S::Code), t.code, t.event};
   }
   const ui::Hint other = {Button::Next, tr(step == 1 ? S::ShowPage : S::ShowWifi), nullptr};
-  ui::wifiScreen(v, step ? other : kNoHint, {Button::Menu, tr(S::Done), nullptr}, batteryPct);
+  ui::wifiScreen(v, step ? other : kNoHint, {Button::Menu, tr(S::Done), nullptr}, currentBattery());
   display::show(menuRefresh());
 }
 
@@ -1035,7 +1121,8 @@ void renderServerList() {
     serverLost();
     return;
   }
-  ui::menu(serverTitle(), list, serverItem, nullptr, listNext(), menuHint(S::Open), batteryPct);
+  ui::menu(serverTitle(), list, serverItem, nullptr, listNext(), menuHint(S::Open),
+           currentBattery());
   display::show(menuRefresh());
 }
 
@@ -1064,7 +1151,7 @@ void renderTypesetting() {
     strlcpy(caption, srv.book.title, sizeof(caption));
   }
   ui::valueEditor(tr(S::Typesetting), value, caption, srv.prep.percent, kNoHint, backHint(),
-                  batteryPct);
+                  currentBattery());
   display::show(menuRefresh());
   srv.shownPercent = srv.prep.percent;
 }
@@ -1076,7 +1163,7 @@ void renderDownloading(uint32_t done, uint32_t total) {
   formatBytes(done, a, sizeof(a));
   formatBytes(total, b, sizeof(b));
   snprintf(caption, sizeof(caption), tr(S::BytesOf), a, b);
-  ui::valueEditor(tr(S::Downloading), value, caption, pct, kNoHint, kNoHint, batteryPct);
+  ui::valueEditor(tr(S::Downloading), value, caption, pct, kNoHint, kNoHint, currentBattery());
   display::show(menuRefresh());
   srv.shownPercent = pct;
   srv.drawnMs = millis();
@@ -1815,6 +1902,48 @@ bool restoreBook() {
   return false;
 }
 
+// The sleep screen again (the same picture) with the battery of now: partial, over the
+// one drawn with the battery it shows on boards that don't keep the shown image.
+void redrawSleepScreen() {
+  if (!display::shownValid()) {
+    drawSleepScreen({rtc.shownBattery, rtc.shownCharging}, true);
+    display::assumeShown();
+  }
+  drawSleepScreen(currentBattery(), true);
+  Refresh mode = menuRefresh();
+  if (mode == Refresh::Partial && settings.wakeRefresh == WakeRefresh::Full) mode = Refresh::Fast;
+  display::show(mode);
+  setScreen(Screen::Sleeping);
+  noteShownBattery();
+}
+
+// A charge check from deep sleep (rtc.chargeCheck): the battery on the panel brought up
+// to date, then asleep again. Returns a press made during the refresh, to be handled
+// as the one that woke the reader; None: the page's book can't be opened (on as after
+// the idle timer).
+Key chargeCheckWake(bool haveBook) {
+  if (rtc.screen == Screen::Reading && !haveBook) return Key::None;
+  Serial.printf("charge check: %s, %d%%\n", charging ? "charging" : "not charging", batteryPct);
+  if (batteryOnPanel() && batteryOnPanelChanged()) {
+    if (rtc.screen == Screen::Reading) {
+      // The same page with the battery it shows, as the "old" image (boards that don't
+      // keep it through deep sleep): only the battery changes, so a partial refresh.
+      if (settings.wakeRefresh != WakeRefresh::Full && !display::shownValid() &&
+          drawPage(page, {rtc.shownBattery, rtc.shownCharging})) {
+        display::assumeShown();
+      }
+      showReading(Refresh::Partial);
+      if (screen != Screen::Reading) rtc.idleLeftS = 0;  // couldn't read it: asleep on that
+    } else {
+      redrawSleepScreen();
+    }
+  }
+  const Key k = pendingKey;
+  pendingKey = Key::None;
+  if (k == Key::None || (locked && k != Key::MenuLong)) sleepOn();
+  return k;
+}
+
 }  // namespace
 
 void setup() {
@@ -1857,12 +1986,7 @@ void setup() {
       (shown == Screen::Reading || shown == Screen::Sleeping)) {
     sleepAgain();
   }
-  if (batteryMv > kNoBatteryMv && batteryMv < kBatteryLowMv) {
-    flushStats();
-    if (shown != Screen::LowBattery) showLowBattery();
-    display::sleep(false);
-    power::deepSleep(0);
-  }
+  stopIfBatteryLow();
   if (!storage::mount()) {
     if (kBooksInFlash) {  // not this env's partition table (flashed the app alone?)
       showMessage(ui::Icon::Card, tr(S::NoFlash), tr(S::NoFlashLine1), tr(S::NoFlashLine2));
@@ -1871,7 +1995,10 @@ void setup() {
     }
     return;
   }
-  if (!restoreBook()) {
+  const bool haveBook = restoreBook();
+  // A charge check: asleep again, or on with a press made meanwhile as the wake's.
+  if (wake == power::Wake::Timer && rtc.chargeCheck) key = chargeCheckWake(haveBook);
+  if (!haveBook) {
     // first start, or the last book is gone. A press that woke "No books yet"
     // asks for Wi-Fi transfer (it's the only thing that screen offers).
     if (key != Key::None && shown == Screen::Message) {
@@ -1890,7 +2017,7 @@ void setup() {
     return;
   }
 
-  if (wake == power::Wake::Timer) enterSleep(true);  // idle while a page was shown
+  if (wake == power::Wake::Timer && key == Key::None) enterSleep(true);  // idle on a page
   // The first press after the sleep screen starts a reading session, as switching on
   // does (the M5 boards switch off instead of sleeping): the automatic sync asks where
   // the other readers are once the page is up (its Wi-Fi joins meanwhile).

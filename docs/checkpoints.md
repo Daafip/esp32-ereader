@@ -305,6 +305,31 @@ not on a board yet.
 8. Dutch: the question with a long reader name on the T5-2.13 (ui-preview 41-44 say it
    fits).
 
+## Charging indicator (Phase 16)
+
+Not tried on a board yet. Only the M5PaperS3 reads a charger pin (GPIO4); the other
+boards guess from the voltage (`trackCharging()` in `lib/core/src/policy.*`: a rise of
+50 mV over the lowest reading means charging; it ends with a 40 mV drop, or 20 min
+without a 10 mV rise). Those numbers are guesses. The serial log has
+`battery n mV` at every wake and `charge check: ...` every 3 minutes while charging.
+
+1. **Plug in while reading** (status bar *full*), at about 50-80 %: turn a page. Does
+   the bolt come at once, or how many pages / minutes later? **Send:** the `battery`
+   lines from before and after plugging in (how far the charge current lifts the
+   reading: with a slow charger it may stay under 50 mV).
+2. **Asleep on the page and on the sleep screen:** every 3 minutes a `charge check`
+   line; the sleep screen's percentage goes up with a partial refresh, no flashing. The
+   7.5" redraws the old image first (serial: a partial, not a full refresh).
+3. **Full:** leave it charging until the charger's LED says full: the bolt should go
+   within about 20 minutes of that, and the 3-minute wakes stop (no more
+   `charge check` lines).
+4. **Unplug mid-charge:** the bolt goes at the next check. **Send:** the `battery`
+   lines around it (the drop when the current stops).
+5. **No false bolt:** a normal day of reading, Wi-Fi transfer and sync on battery,
+   and a reader charged overnight, unplugged and woken in the morning: no bolt.
+6. **Cost:** a check that changes nothing is a wake of about a quarter of a second
+   (T5-2.13). Fine while on the charger; it must not go on after unplugging.
+
 ## Book server (Phase 12: Home Assistant add-on)
 
 Needs the add-on running (`docs/book-server.md` → "Installing the add-on") and home

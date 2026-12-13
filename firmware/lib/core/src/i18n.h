@@ -66,6 +66,7 @@ enum class Lang : uint8_t { En, Nl, Count };
   X(Memory, "Memory", "Geheugen")                                                          \
   X(WakeToPage, "Wake to page", "Wekken tot pagina")                                       \
   X(UsbPower, "USB power", "USB-voeding")                                                  \
+  X(Charging, "charging", "laadt op")                                                      \
   X(PositionValue, "page %u/%u  \xC2\xB7  ch. %d/%d", "pagina %u/%u  \xC2\xB7  hfst. %d/%d") \
   X(MemoryValue, "card %s free  \xC2\xB7  %u KB RAM", "kaart %s vrij  \xC2\xB7  %u KB RAM")  \
   X(WakeValue, "%u ms  \xC2\xB7  %u wakes", "%u ms  \xC2\xB7  %u keer gewekt")             \

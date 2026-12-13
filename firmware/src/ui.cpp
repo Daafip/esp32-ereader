@@ -121,19 +121,36 @@ void outline(int x, int y, int w, int h, int r, int color, int thickness = S) {
 void batteryIcon(int x, int y, int pct, int color) {  // 16 x 8
   outline(x, y, 14 * S, 8 * S, 2 * S, color);
   epd().fillRect(x + 14 * S, y + 2 * S, 2 * S, 4 * S, color);
-  const int fill = pct <= 0 ? 0 : (pct * 10 + 50) / 100;
+  const int fill = batteryBars(pct);
   if (fill > 0) epd().fillRect(x + 2 * S, y + 2 * S, fill * S, 4 * S, color);
 }
 
-// Battery percentage and icon, right-aligned at `right`. Returns the left edge.
-int battery(int right, int baseline, int pct, int color) {
-  if (pct < 0) return right;
-  batteryIcon(right - 16 * S, baseline - 8 * S, pct, color);
+// Charging bolt, 5 x 8, beside the battery icon.
+void bolt(int x, int y, int color) {
+  static const uint8_t kRows[8] = {0x18, 0x30, 0x60, 0xF8, 0x30, 0x60, 0xC0, 0x80};
+  for (int r = 0; r < 8; r++) {
+    for (int c = 0; c < 5; c++) {
+      if (kRows[r] & (0x80 >> c)) dot(x + c * S, y + r * S, color);
+    }
+  }
+}
+constexpr int kBoltW = 5 + 2;  // with the gap to the icon
+
+// Battery icon, the bolt while charging, and the percentage, right-aligned at
+// `right`. Returns the left edge.
+int battery(int right, int baseline, Battery b, int color) {
+  if (b.pct < 0) return right;
+  int x = right - 16 * S;
+  batteryIcon(x, baseline - 8 * S, b.pct, color);
+  if (b.charging) {
+    x -= kBoltW * S;
+    bolt(x, baseline - 8 * S, color);
+  }
   char label[12];
-  snprintf(label, sizeof(label), "%d%%", pct);
+  snprintf(label, sizeof(label), "%d%%", b.pct);
   const int w = width(kSmall, label);
-  text(kSmall, label, right - 16 * S - 4 * S - w, baseline, w, color);
-  return right - 16 * S - 4 * S - w;
+  text(kSmall, label, x - 4 * S - w, baseline, w, color);
+  return x - 4 * S - w;
 }
 
 void chevron(int x, int cy, int color) {  // 5 x 7, two pixels thick
@@ -205,8 +222,8 @@ void icon(Icon which, int cx, int top) {  // about 28 x 26
 
 // --- chrome -------------------------------------------------------------------------
 
-void header(const char *title, int batteryPct) {
-  const int left = battery(W() - kMargin, kHeaderBaseline - S, batteryPct, kBlack);
+void header(const char *title, Battery b) {
+  const int left = battery(W() - kMargin, kHeaderBaseline - S, b, kBlack);
   text(kTitle, title, kMargin, kHeaderBaseline, left - kMargin - 10 * S, kBlack);
   hline(kMargin, W() - kMargin - S, kHeaderRule, kBlack);
 }
@@ -319,6 +336,8 @@ void scrollbar(const ListModel &m) {
 
 int menuRows() { return (footerTop() - kRowsTop) / kRowH; }
 
+int batteryBars(int pct) { return pct < 0 ? -1 : pct == 0 ? 0 : (pct * 10 + 50) / 100; }
+
 Hit hit(int x, int y) {
   for (int i = 0; i < targetCount; i++) {
     const Target &t = targets[i];
@@ -361,9 +380,14 @@ void statusBar(const StatusView &v) {
   }
   const bool full = v.mode == StatusBarMode::Full;
   int right = x1 + S;
-  if (full && v.batteryPct >= 0) {
-    batteryIcon(right - 16 * S, baseline - 7 * S, v.batteryPct, kBlack);
-    right -= 16 * S + 7 * S;
+  if (full && v.battery.pct >= 0) {
+    batteryIcon(right - 16 * S, baseline - 7 * S, v.battery.pct, kBlack);
+    right -= 16 * S;
+    if (v.battery.charging) {
+      bolt(right - kBoltW * S, baseline - 7 * S, kBlack);
+      right -= kBoltW * S;
+    }
+    right -= 7 * S;
   }
   if (v.locked) {
     padlock(right - 9 * S, baseline - 9 * S);
@@ -392,9 +416,9 @@ void statusBar(const StatusView &v) {
 }
 
 void menu(const char *title, const ListModel &model, ItemFn item, void *ctx, Hint left,
-          Hint right, int batteryPct) {
+          Hint right, Battery battery) {
   beginScreen();
-  header(title, batteryPct);
+  header(title, battery);
   for (int r = 0; r < model.visibleRows() && model.first() + r < model.count(); r++) {
     const int i = model.first() + r;
     const int top = kRowsTop + r * kRowH;
@@ -434,9 +458,9 @@ void menu(const char *title, const ListModel &model, ItemFn item, void *ctx, Hin
 }
 
 void details(const char *title, const char *const *labels, const char *const *values, int count,
-             Hint left, Hint right, int batteryPct) {
+             Hint left, Hint right, Battery battery) {
   beginScreen();
-  header(title, batteryPct);
+  header(title, battery);
   constexpr int kDetailRowH = 14 * S;
   for (int i = 0; i < count && kRowsTop + (i + 1) * kDetailRowH <= footerTop(); i++) {
     const int baseline = kRowsTop + i * kDetailRowH + 10 * S;
@@ -448,9 +472,9 @@ void details(const char *title, const char *const *labels, const char *const *va
 }
 
 void valueEditor(const char *title, const char *value, const char *caption, int percent, Hint left,
-                 Hint right, int batteryPct) {
+                 Hint right, Battery battery) {
   beginScreen();
-  header(title, batteryPct);
+  header(title, battery);
   text(kDisplay, value, 0, bandTop() + 52 * S, W(), kBlack, Align::Center);
   const int x = 24 * S, w = W() - 48 * S, y = bandTop() + 62 * S;
   outline(x, y, w, 9 * S, 4 * S, kBlack);
@@ -565,13 +589,13 @@ void pictureSleepScreen(const SleepView &v) {
       mx += 13 * S;
     }
     moon(mx, 10 * S);
-    battery(W() - kMargin, 14 * S, v.batteryPct, kBlack);
+    battery(W() - kMargin, 14 * S, v.battery, kBlack);
     const int top = 18 * S, h = titleBlock(v, x, 0, w, w, kTitle, 17 * S, 3, true);
     const int y = top + (H() - 2 * S - top - h) / 2;
     titleBlock(v, x, y < top ? top : y, w, w, kTitle, 17 * S, 3, false);
   } else {
     blit(p, (W() - p.w) / 2, 0);
-    battery(W() - kMargin, p.h + 20 * S, v.batteryPct, kBlack);
+    battery(W() - kMargin, p.h + 20 * S, v.battery, kBlack);
     const int w = W() - 2 * kMargin, top = p.h + 26 * S;
     const int h = titleBlock(v, kMargin, 0, w, w, kDisplay, 21 * S, 2, true);
     const int y = top + (H() - 14 * S - top - h) / 2;
@@ -585,7 +609,7 @@ void pictureSleepScreen(const SleepView &v) {
 void sleepScreen(const SleepView &v) {
   beginScreen();
   if (v.picture.bits) return pictureSleepScreen(v);
-  battery(W() - kMargin, 14 * S, v.batteryPct, kBlack);
+  battery(W() - kMargin, 14 * S, v.battery, kBlack);
   const Bitmap &c = v.cover;
   if (c.bits && W() > H()) {  // landscape: cover left, text right, below the battery
     const int cy = (H() - 14 * S - c.h) / 2;
@@ -618,7 +642,7 @@ const char *retryHint() {
   return tr(kSingleButton ? S::RetryButton : S::RetryAnyButton);
 }
 
-void wifiScreen(const WifiView &v, Hint left, Hint right, int batteryPct) {
+void wifiScreen(const WifiView &v, Hint left, Hint right, Battery bat) {
   beginScreen();
   // QR code: up to version 6 (41 modules), as large as fits in 104 px with a
   // 2-module quiet zone, centred between the top of the band and the footer.
@@ -643,7 +667,7 @@ void wifiScreen(const WifiView &v, Hint left, Hint right, int batteryPct) {
   }
   const int x = qrRight;
   const int w = W() - x - kMargin;
-  const int batteryLeft = battery(W() - kMargin, 12 * S, batteryPct, kBlack);
+  const int batteryLeft = battery(W() - kMargin, 12 * S, bat, kBlack);
   const int top = bandTop();
   if (v.step > 0) {
     char step[24];

@@ -23,6 +23,10 @@ Phase 12: a book server, a Home Assistant add-on (`homeassistant/t5books/`, runn
 Phase 15: reading position sync over MQTT (Mosquitto): one retained record per book,
 the place as contents entry + fraction, a question before a jump (`docs/progress-sync.md`;
 `lib/core/src/position_sync.*`, `mqtt_packet.*`, `src/syncer.*`). Not tried on a board yet.
+Phase 16: a charging indicator (a bolt beside the battery). M5PaperS3 from its charger
+pin (`kChargePin`), the other boards from the voltage's course (`trackCharging()` in
+`lib/core/src/policy.*`, thresholds unverified); while charging, the reader wakes every
+3 min to redraw the battery on a page or sleep screen. Not tried on a board yet.
 
 ## Current phase
 

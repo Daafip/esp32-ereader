@@ -18,7 +18,7 @@ so books for one open on all three (`--screen 4.7in`). Both have touch.
 | Panel | parallel, FastEPD preset `BB_PANEL_M5PAPERS3`: D0..D7 6, 14, 7, 12, 9, 11, 8, 10; PWR 46, SPV 17, CKV 18, SPH 13, OE 45, LE 15, CL 16 | M5 |
 | Touch | GT911, I2C SDA 41 / SCL 42, INT 48 (not an RTC GPIO) | M5 |
 | SD | SCK 39, MOSI 38, MISO 40, CS 47 | M5 |
-| Battery | ADC GPIO3, ×2; charging status GPIO4 (low = charging, not used) | M5 |
+| Battery | ADC GPIO3, ×2; charging status GPIO4 (low = charging: the charging bolt, `kChargePin`; VERIFY) | M5 |
 | Power off | PWROFF_PULSE GPIO44: kept low, 5 low/high pulses switch the device off | M5 |
 | Buttons | none (the power button only switches power) | M5 |
 | RTC | BM8563 at 0x51 on the touch I2C bus: keeps UTC while switched off (statistics) | M5 |

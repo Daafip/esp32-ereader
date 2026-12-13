@@ -125,27 +125,27 @@ ui::Bitmap loadPicture(const char *path) {
   return b;
 }
 
-void status(const char *chapter, uint32_t page, uint32_t count, int battery,
+void status(const char *chapter, uint32_t page, uint32_t count, ui::Battery battery,
             StatusBarMode mode = StatusBarMode::Full, bool bookmarked = false, bool locked = false) {
   ui::StatusView v;
   v.chapter = chapter;
   v.page = page;
   v.pageCount = count;
-  v.batteryPct = battery;
+  v.battery = battery;
   v.mode = mode;
   v.bookmarked = bookmarked;
   v.locked = locked;
   ui::statusBar(v);
 }
 
-void sleep(const char *title, const char *author, int pct, int battery, ui::Bitmap cover = {},
-           bool locked = false, ui::Bitmap picture = {}) {
+void sleep(const char *title, const char *author, int pct, ui::Battery battery,
+           ui::Bitmap cover = {}, bool locked = false, ui::Bitmap picture = {}) {
   ui::SleepView v;
   v.picture = picture;
   v.title = title;
   v.author = author;
   v.percentRead = pct;
-  v.batteryPct = battery;
+  v.battery = battery;
   v.cover = cover;
   v.locked = locked;
   ui::sleepScreen(v);
@@ -388,6 +388,31 @@ int main(int argc, char **argv) {
   ui::menu("Settings", list, settingItem, nullptr, kNext, {Button::Menu, "edit", "back"}, 72);
   save("40-settings-sync");
 
+  // --- charging (app.cpp readBattery()): the bolt beside the battery ---
+  if (!loadPage(sample, 1)) return 1;
+  status("EERSTE HOOFDSTUK", 26, 3596, {72, true}, StatusBarMode::Full, true);
+  save("45-reading-charging");
+  sleep(title, "Multatuli", 37, {86, true});
+  save("46-sleep-charging");
+  sleep(title, "Multatuli", 37, {100, true}, {}, false, pic);
+  save("47-sleep-picture-charging");
+  list.reset(7, ui::menuRows(), 0);
+  ui::menu(title, list, rowItem, (void *)kMain, kNext, kOpen, {100, true});
+  save("48-main-menu-charging");
+  ui::wifiScreen(
+      {join, 1, "Join the Wi-Fi", "Network", "T5-Reader-1A2B", "Password", "k7m4q9xp", ""},
+      {Button::Next, "show page", nullptr}, {Button::Menu, "done", nullptr}, {100, true});
+  save("49-wifi-join-charging");
+  const char *chargingValues[] = {"0.7.0",
+                                  "4.12 V" DOT "94%" DOT "charging",
+                                  title,
+                                  "page 27/3596" DOT "ch. 3/25",
+                                  "card 6.2 GB free" DOT "214 KB RAM",
+                                  "812 ms" DOT "1532 wakes"};
+  ui::details("About", labels, chargingValues, 6, {Button::None, nullptr, nullptr},
+              {Button::Menu, "back", nullptr}, {94, true});
+  save("50-about-charging");
+
   setLanguage(Lang::Nl);
   list.reset(kSettingCount, ui::menuRows(), 0);
   ui::menu(tr(S::Settings), list, settingItem, nullptr, kNext,
@@ -449,6 +474,19 @@ int main(int argc, char **argv) {
   ui::menu(tr(S::Settings), list, settingItem, nullptr, kNext,
            {Button::Menu, tr(S::Edit), tr(S::Back)}, 72);
   save("44-settings-sync-nl");
+  char batteryNl[72];
+  snprintf(batteryNl, sizeof(batteryNl), "4.12 V" DOT "94%%" DOT "%s", tr(S::Charging));
+  const char *aboutNl[] = {tr(S::Firmware), tr(S::Battery), tr(S::Book),
+                           tr(S::Position), tr(S::Memory),  tr(S::WakeToPage)};
+  const char *aboutValuesNl[] = {"0.7.0",
+                                 batteryNl,
+                                 title,
+                                 "pagina 27/3596" DOT "hfst. 3/25",
+                                 "kaart 6.2 GB vrij" DOT "214 KB RAM",
+                                 "812 ms" DOT "1532 keer gewekt"};
+  ui::details(tr(S::About), aboutNl, aboutValuesNl, 6, {Button::None, nullptr, nullptr},
+              {Button::Menu, tr(S::Back), nullptr}, {94, true});
+  save("51-about-charging-nl");
   setLanguage(Lang::En);
   return 0;
 }

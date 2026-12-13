@@ -29,3 +29,32 @@ int batteryPercent(uint32_t mv) {
   }
   return 100;
 }
+
+bool trackCharging(ChargeTracker &t, uint32_t mv, uint32_t now) {
+  if (mv == 0 || mv > 0xFFFF) {  // no battery (USB only): nothing charges
+    t = ChargeTracker{};
+    return false;
+  }
+  if (t.charging) {
+    if (mv + kChargeDropMv < t.stepMv) {  // unplugged
+      t.charging = false;
+      t.baseMv = uint16_t(mv);
+    } else if (mv >= t.stepMv + kChargeStepMv || int32_t(now - t.stepAt) < 0) {
+      t.stepMv = uint16_t(mv);  // still rising (or the clock was set back: start counting again)
+      t.stepAt = now;
+    } else if (now - t.stepAt >= kChargeQuietS) {  // full, or it wasn't a charge
+      t.charging = false;
+      t.baseMv = uint16_t(mv);
+    }
+    return t.charging;
+  }
+  if (t.baseMv && mv >= t.baseMv + kChargeRiseMv && mv < kChargeFullMv) {
+    t.charging = true;
+    t.stepMv = uint16_t(mv);
+    t.stepAt = now;
+    return true;
+  }
+  // The lowest reading since; about full starts over from here.
+  if (!t.baseMv || mv < t.baseMv || mv >= kChargeFullMv) t.baseMv = uint16_t(mv);
+  return false;
+}

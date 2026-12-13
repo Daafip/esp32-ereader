@@ -64,6 +64,7 @@ constexpr int kPowerHoldPin = 2;         // high = stay on. M5
 constexpr int kPowerOffPulsePin = -1;
 constexpr int kBatAdc = 35;              // ADC1_CH7. M5
 constexpr int kBatDividerNum = 2;        // M5Unified: ratio 2.0. M5
+constexpr int kChargePin = -1;           // none in M5Unified: told from the voltage
 
 // --- Reader geometry: must match bookprep's "4.7in" screen / the .t5b header -----
 constexpr const char *kScreenId = "4.7in";
