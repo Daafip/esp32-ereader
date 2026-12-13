@@ -1,11 +1,11 @@
-"""A folder of EPUB/TXT books for the book server: what is in it, and each book's
+"""A folder of EPUB/TXT/PDF books for the book server: what is in it, and each book's
 title, authors and when it was added.
 
-Books are every .epub and .txt in the folder and its subfolders. Metadata comes from
-Calibre's OPF beside the book (``<stem>.opf``, as ``calibre export --single-dir``
+Books are every .epub, .txt and .pdf in the folder and its subfolders. Metadata comes
+from Calibre's OPF beside the book (``<stem>.opf``, as ``calibre export --single-dir``
 writes it, or ``metadata.opf`` in a Calibre library's book folder), else from the
-EPUB's own OPF, else the file name. "Added" is Calibre's timestamp, else the file's
-modification time.
+EPUB's own OPF or the PDF's document information, else the file name. "Added" is
+Calibre's timestamp, else the file's modification time.
 
 A Calibre library *inside* the folder (a subfolder with a ``metadata.db``) is
 skipped: its books are Calibre's copies of ones already there (the DeDRM add-on
@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-BOOK_EXTS = (".epub", ".txt")
+BOOK_EXTS = (".epub", ".txt", ".pdf")
 MAX_FILE_NAME = 64  # kMaxFileName in firmware/lib/core/src/web_util.h
 
 
@@ -137,7 +137,7 @@ def epub_opf(path: Path) -> bytes:
 
 
 def read_meta(path: Path, single_in_folder: bool) -> Meta:
-    """Metadata of one book: Calibre's OPF beside it, else the EPUB's own."""
+    """Metadata of one book: Calibre's OPF beside it, else the EPUB's or PDF's own."""
     sources = [path.with_suffix(".opf")]
     if single_in_folder:
         sources.append(path.parent / "metadata.opf")
@@ -153,6 +153,14 @@ def read_meta(path: Path, single_in_folder: bool) -> Meta:
         try:
             return parse_opf(epub_opf(path))
         except (ET.ParseError, OSError, KeyError, ValueError, zipfile.BadZipFile):
+            pass
+    if path.suffix.lower() == ".pdf":
+        from .pdf import pdf_meta
+
+        try:
+            title, authors = pdf_meta(path)
+            return Meta(title=title, authors=authors)
+        except Exception:  # pdfminer has many ways to refuse a damaged PDF
             pass
     return Meta()
 

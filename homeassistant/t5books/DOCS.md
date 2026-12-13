@@ -53,9 +53,10 @@ prepare_newest: 5
 cache_mb: 2000
 ```
 
-**library**: every `.epub` and `.txt` in this folder and its subfolders. Title,
-authors and "added" come from Calibre's `.opf` next to a book (or `metadata.opf` in a
-Calibre library's book folder), else from the EPUB itself. A Calibre library *inside*
+**library**: every `.epub`, `.txt` and `.pdf` (with text: it is reflowed) in this
+folder and its subfolders. Title, authors and "added" come from Calibre's `.opf` next
+to a book (or `metadata.opf` in a Calibre library's book folder), else from the EPUB or
+PDF itself. A Calibre library *inside*
 the folder (a subfolder with a `metadata.db`) is skipped, because its books are
 Calibre's copies of ones already in the folder. To serve a Calibre library, name its
 own folder here. `/share` and `/media` can be read (not written).

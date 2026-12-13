@@ -141,10 +141,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   <div id="app" hidden>
     <label class="drop" id="drop">
-      <input type="file" id="file" accept=".epub,.txt,.t5b" multiple hidden>
+      <input type="file" id="file" accept=".epub,.txt,.pdf,.t5b" multiple hidden>
       <span class="plus">+</span>
       <b data-t="addBooks">Add books</b>
-      <span class="hint" data-t="dropHint">Drop EPUB or TXT files: you choose the font and size here</span>
+      <span class="hint" data-t="dropHint">Drop EPUB, TXT or PDF files: you choose the font and size here</span>
     </label>
     <ul class="queue" id="queue"></ul>
     <h2><span data-t="reading">Reading</span><span id="streak"></span></h2>
@@ -373,7 +373,7 @@ const T = {
   en: {
     connecting: "Connecting…", notReachable: "Reader not reachable", free: "{0} free", battery: "{0}% battery",
     enterCode: "Enter the code", codeHint: "It is shown on the reader's screen.", continue: "Continue",
-    addBooks: "Add books", dropHint: "Drop EPUB or TXT files: you choose the font and size here",
+    addBooks: "Add books", dropHint: "Drop EPUB, TXT or PDF files: you choose the font and size here",
     reading: "Reading", onReader: "On the reader", pictures: "Sleep pictures", firmware: "Firmware",
     today: "today", pagesWord: "pages", minWord: "min", streakDays: "{0}-day streak", streakLabel: "day streak", best: "best {0}",
     daysRead: "days read", total: "{0} pages · {1} h in total", clockNote: "The reader's clock is set from this page.",
@@ -381,7 +381,9 @@ const T = {
     move: "Move", delete: "Delete", noBooks: "No books yet. Add one above.", deleteConfirm: "Delete this book from the reader?",
     moveTo: "Move to folder (leave empty for none):", noFolder: "No folder", marksN: "{0} bookmarks", forLandscape: "made for landscape", forPortrait: "made for portrait",
     waiting: "Waiting…", uploading: "Uploading · {0}% of {1}", added: "Added · {0}", demoNothing: "Demo mode: nothing was sent.",
-    useTypes: "Use .epub, .txt or .t5b files.", cannotRead: "Could not read this file: {0}",
+    useTypes: "Use .epub, .txt, .pdf or .t5b files.", cannotRead: "Could not read this file: {0}",
+    loadingPdf: "Loading the PDF reader…", readingPdf: "Reading the PDF · page {0} of {1}",
+    pdfOffline: "Reading a PDF needs PDF.js from the internet: put the reader on your home Wi-Fi (⚙ Settings), or convert it on a computer (pixi run prep).",
     font: "Font", size: "Size", margins: "Margins", spacing: "Line spacing", tight: "Tight", snug: "Snug", normal: "Normal",
     relaxed: "Relaxed", loose: "Loose", hyphenation: "Hyphenation", auto: "Auto", off: "Off", weight: "Weight",
     lighter: "Lighter", bolder: "Bolder", justify: "Justify", indent: "Indent", chapterBreak: "Chapters on a new page",
@@ -443,7 +445,7 @@ const T = {
   nl: {
     connecting: "Verbinden…", notReachable: "Lezer niet bereikbaar", free: "{0} vrij", battery: "{0}% batterij",
     enterCode: "Voer de code in", codeHint: "Die staat op het scherm van de lezer.", continue: "Verder",
-    addBooks: "Boeken toevoegen", dropHint: "Sleep EPUB- of TXT-bestanden hierheen: lettertype en grootte kies je hier",
+    addBooks: "Boeken toevoegen", dropHint: "Sleep EPUB-, TXT- of PDF-bestanden hierheen: lettertype en grootte kies je hier",
     reading: "Lezen", onReader: "Op de lezer", pictures: "Slaapafbeeldingen", firmware: "Firmware",
     today: "vandaag", pagesWord: "pagina's", minWord: "min", streakDays: "{0} dagen op rij", streakLabel: "dagen op rij", best: "beste {0}",
     daysRead: "dagen gelezen", total: "{0} pagina's · {1} u in totaal", clockNote: "De klok van de lezer wordt via deze pagina gezet.",
@@ -452,7 +454,9 @@ const T = {
     deleteConfirm: "Dit boek van de lezer verwijderen?", moveTo: "Verplaats naar map (leeg laten voor geen):",
     noFolder: "Geen map", marksN: "{0} bladwijzers", forLandscape: "opgemaakt voor liggend", forPortrait: "opgemaakt voor staand",
     waiting: "Wachten…", uploading: "Versturen · {0}% van {1}", added: "Toegevoegd · {0}", demoNothing: "Demomodus: er is niets verstuurd.",
-    useTypes: "Gebruik .epub-, .txt- of .t5b-bestanden.", cannotRead: "Kan dit bestand niet lezen: {0}",
+    useTypes: "Gebruik .epub-, .txt-, .pdf- of .t5b-bestanden.", cannotRead: "Kan dit bestand niet lezen: {0}",
+    loadingPdf: "PDF-lezer laden…", readingPdf: "PDF lezen · pagina {0} van {1}",
+    pdfOffline: "Een PDF lezen vraagt PDF.js van internet: zet de lezer op de wifi thuis (⚙ Instellingen), of zet hem om op een computer (pixi run prep).",
     font: "Lettertype", size: "Grootte", margins: "Marges", spacing: "Regelafstand", tight: "Krap", snug: "Smal", normal: "Normaal",
     relaxed: "Ruim", loose: "Los", hyphenation: "Afbreken", auto: "Automatisch", off: "Uit", weight: "Dikte",
     lighter: "Lichter", bolder: "Zwaarder", justify: "Uitvullen", indent: "Inspringen", chapterBreak: "Hoofdstukken op een nieuwe pagina",
@@ -767,13 +771,14 @@ function queueItem(name) {
   return {
     progress: (f, text) => { bar.style.width = f * 100 + "%"; sub.textContent = text; sub.className = "sub"; },
     done: (text, cls) => { sub.textContent = text; sub.className = "sub " + cls; if (cls === "ok") bar.style.width = "100%"; },
+    remove: () => li.remove(),
   };
 }
 
 async function addFiles(files) {
   const books = [];
   for (const f of files) {
-    if ([".epub", ".txt"].includes(ext(f.name))) books.push(f);
+    if ([".epub", ".txt", ".pdf"].includes(ext(f.name))) books.push(f);
     else if (ext(f.name) === ".t5b") {
       const q = queueItem(f.name);
       if (demo) { q.done(t("demoNothing"), "ok"); continue; }
@@ -859,9 +864,18 @@ function limits(name) {
 }
 
 async function openSheet(source) {
-  let raw;
-  try { raw = await B.extract(source.bytes, source.name); }
-  catch (err) { queueItem(source.name).done(t("cannotRead", err.message), "err"); return; }
+  let raw, q = null;
+  const opts = {};
+  if (ext(source.name) === ".pdf") {  // read page by page: a big one takes a while on a phone
+    q = queueItem(source.name);
+    q.progress(0, t("loadingPdf"));
+    try { opts.pdfjs = await loadPdfJs(); }
+    catch (err) { q.done(t("pdfOffline"), "err"); return; }
+    opts.onProgress = (n, total) => q.progress(n / total, t("readingPdf", n, total));
+  }
+  try { raw = await B.extract(source.bytes, source.name, opts); }
+  catch (err) { (q || queueItem(source.name)).done(t("cannotRead", err.message), "err"); return; }
+  if (q) q.remove();
   const book = B.cleanBook(raw);
   const sc = screen();
   const stored = { ...(source.settings || {}) };
@@ -1149,7 +1163,10 @@ $("#s-upload").addEventListener("click", async () => {
     }
     if (original) {
       busy(t("savingOriginal"), 1);
-      await upload("source", original, base + ext(c.source.name));
+      try { await upload("source", original, base + ext(c.source.name)); }
+      catch (err) {  // a reader before 2.4.0 keeps no PDF: the book without "Restyle"
+        if (!(err.status === 400 && ext(c.source.name) === ".pdf")) throw err;
+      }
     }
     await upload("meta", meta, base + ".json");
     $("#sheet").close();
@@ -1258,7 +1275,9 @@ async function searchIndex() {
   if (meta.ok) settings = await meta.json().catch(() => ({}));
   const sc = bookScreen(book);
   const s = { ...B.defaults, size: sc.size, margin: sc.margin, ...settings };
-  const parsed = B.cleanBook(await B.extract(await src.arrayBuffer(), book.source));
+  const opts = {};
+  if (ext(book.source) === ".pdf") opts.pdfjs = await loadPdfJs().catch(() => { throw new Error(t("pdfOffline")); });
+  const parsed = B.cleanBook(await B.extract(await src.arrayBuffer(), book.source, opts));
   const layout = await layoutFor(parsed, s, sc);
   const texts = layout.pages.map((page) => {
     let out = "";
@@ -1643,6 +1662,29 @@ $("#fw").addEventListener("change", async (e) => {
 // downloads on github.com can't be fetched by a page (no CORS headers); Pages can. The
 // phone needs internet for it: the reader on the home Wi-Fi, not in its own network.
 const kUpdateSite = "https://daafip.github.io/esp32-ereader/";
+
+// PDF.js reads PDFs. Half a megabyte gzipped, so not in the firmware: it comes from the
+// same site (pdfjs/<version>/, tools/make_installer.py), so a PDF needs internet too.
+// pdfjs.json pins the version and each file's hash; the browser checks them as it
+// fetches. Both go in as blob URLs: a worker must come from the page's own origin.
+let pdfjsLoading = null;
+function loadPdfJs() {
+  pdfjsLoading ||= (async () => {
+    const pin = await (await fetch("pdfjs.json")).json();
+    const site = new URL(info.pdfjsSite || info.updateSite || kUpdateSite, location.href);  // the dev server: its own
+    const base = new URL(`pdfjs/${pin.version}/`, site);
+    const script = async (name) => {
+      const r = await fetch(new URL(name, base), { integrity: pin.files[name].integrity, signal: AbortSignal.timeout(60000) });
+      if (!r.ok) throw new Error(t("failed", r.status));
+      return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "text/javascript" }));
+    };
+    const [lib, worker] = await Promise.all([script("pdf.min.mjs"), script("pdf.worker.min.mjs")]);
+    const pdfjs = await import(lib);
+    pdfjs.GlobalWorkerOptions.workerPort = new Worker(worker, { type: "module" });
+    return pdfjs;
+  })().catch((err) => { pdfjsLoading = null; throw err; });
+  return pdfjsLoading;
+}
 const kAppOffset = 0x10000;  // APP_AT in tools/make_installer.py
 let latest = null;  // { version, url } of the latest release for this board, once asked
 

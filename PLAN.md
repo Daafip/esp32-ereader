@@ -29,7 +29,7 @@ Executor: Claude Code. Owner: David. Work phase by phase; tick checkboxes, commi
 **Host pre-renders, device only blits.**
 
 ```
-EPUB/TXT ──► bookprep (Python, host) ──► book.t5b ──► SD card / LittleFS ──► firmware (ESP32)
+EPUB/TXT/PDF ──► bookprep (Python, host) ──► book.t5b ──► SD card / LittleFS ──► firmware (ESP32)
              parse, hyphenate,          1-bpp page        read 1 page,
              justify, paginate,         bitmaps + TOC     write plane, refresh
              render with Pillow                           sleep
@@ -372,6 +372,34 @@ reader can't see the cable go in (nothing wakes it), so the bolt comes at the ne
 - [x] Every 3 minutes while charging, asleep on a page (status bar *full*) or a sleep screen with the battery: deep sleep with a timer (`rtc.chargeCheck`; what is left of the idle timer in `rtc.idleLeftS`), or the nap's light-sleep timer (7.5", M5). A partial refresh only when the bolt, the icon's bars (page) or the percentage (sleep screen) changed; the 7.5" and T5-4.7" redraw the old image first. A press during that refresh is handled as a wake's. `kRtcMagic` changed
 - [x] `docs/usage.md`, `docs/checkpoints.md` → "Charging indicator", `docs/hardware-m5paper.md`
 - [ ] 🧑 On the boards: does the bolt come and go as it should, and are the thresholds right (`docs/checkpoints.md` → "Charging indicator")
+
+## Phase 17 — PDFs with text (2026-12-13)
+
+David: "explore what the possibilities are for pdf support from the browser", then: "pdf
+with text, no scans, internet is acceptable, commandline yes", then "implement". So:
+reflow (the text typeset like an EPUB's), not page pictures; two columns left for later.
+
+Tried first, outside the repo (2026-12-13): five PDFs made from two Gutenberg books
+(Chromium with running headers, footers and hyphenation; LibreOffice), two full
+real-world novels (Planet eBook) and a two-column paper. Reflowed: 0.04-0.06 % of words
+wrong, 96-99.5 % of paragraph starts, every heading; the real novels came out right
+apart from edition differences (chapters, drop caps, headers gone); two columns don't
+work yet. PDF.js read a 438-page book in 2.4 s on the PC; pdfminer.six in 13 s.
+pypdfium2 (3x faster) read a broken hyphen glyph as a control character and made twice
+the word errors of pdfminer.six, so not that. PDF.js 6.5.438 is ~500 KB gzipped: more
+than the T5-2.13's or FireBeetle's free flash, so the page loads it from GitHub Pages.
+
+- [x] `bookprep/pdf.py`: `pdf_lines()` (pdfminer.six: lines with edges, baseline, size; bookmarks; title, author, language) and `reflow()` (furniture out: repeated edge lines, page numbers, symbols, small print; body size, text edges, line pitch; paragraphs by gap, indent or a line that ends early; verse line breaks; words joined across line-end hyphens by the document's own words, else as it mostly does; soft hyphens; 1914-1918; em dashes; drop caps and raised initials; headings by size, over more lines; chapters at three or more bookmarks, else at the headings). `extract()` and the CLI take `.pdf` (a PDF without text or with a password: an error, no traceback)
+- [x] `bookprep.js`: `pdfLines()` (PDF.js), `linesFromRuns()`, `reflowPdf()`, `extract(..., { pdfjs })`. Same book of the same lines as Python: checked on the trial's 21 line sets; in `test_pdf_port_matches_python` (Node) on made line sets and the test PDF's, where PDF.js and pdfminer also give the same book
+- [x] PDF.js: `firmware/web/pdfjs.json` (legacy build: Promise.try etc. for older phones and Node; tarball SHA-256, each file's integrity), `bookprep/pdfjs.py` (standard library), published on Pages by `tools/make_installer.py` (release.yml and installer.yml; installer.yml also runs on a pin change), embedded pin `/pdfjs.json`, licence note in `licenses.txt`
+- [x] The page: `.pdf` in the picker, "Loading the PDF reader…" and page progress, PDF.js fetched with integrity and started from blob URLs (worker from the page's origin), a clear message offline; search and Restyle read a PDF original too; a reader before 2.4.0 refuses a `.pdf` original: the book goes without it. Strings en/nl. Tried over plain HTTP from a LAN address and with PDF.js from another origin (as on the reader)
+- [x] Firmware: `.pdf` originals in `/books/.src` (`transfer.cpp`: kinds, MIME, delete); `devserver.py` likewise, and serves PDF.js itself (`pdfjsSite`)
+- [x] Book server: `.pdf` in the library (title and authors from the PDF), `pdf` in `code_id()`, pdfminer.six in the add-on's requirements and `pyproject.toml`; pixi env: `pdfminer.six`
+- [x] Tests: `test_pdf.py` (reflow cases with their expected book, reading a PDF drawn by `tests/pdfwriter.py`, CLI, library, the pin against npm's package), parity in `test_webport.py`, dev server, the page in headless Chromium (`test_page_reads_a_pdf_with_pdfjs_and_uploads_it`). Firmware +5.5 KB (T5-2.13 86.7 %)
+- [x] Docs: `usage.md` ("PDFs"), `book-server.md`, the add-on's `DOCS.md` and option texts, README, CLAUDE.md
+- [ ] Release 2.4.0 (`FW_VERSION`, the add-on's version and CHANGELOG): the reader's page has PDF support only from then on; PDF.js reaches Pages with the next installer.yml or release run
+- [ ] 🧑 Your own PDFs on the phone, from the reader's page on the home Wi-Fi (`docs/checkpoints.md` → "PDFs")
+- [ ] Later, if wanted: two columns (papers), footnotes, PDF page pictures for the 7.5"/4.7" (comics, maths)
 
 ---
 

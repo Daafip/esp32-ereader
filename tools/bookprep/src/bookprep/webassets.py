@@ -8,7 +8,8 @@ Builds everything the browser converter needs and embeds it in the firmware:
   SIL OFL fonts downloaded from a pinned google/fonts commit (checked by SHA-256);
   OpenDyslexic as its author's own WOFF2, unmodified (its licence reserves the
   name, so no subsetting)
-- the page itself (firmware/web/index.html, bookprep.js)
+- the page itself (firmware/web/index.html, bookprep.js) and the pin of PDF.js
+  (pdfjs.json): the page loads PDF.js itself from the update site (pdfjs.py)
 
 Run: ``pixi run web``. Writes the files to --out (for tests and local serving) and
 a C header with all of them (gzipped where that helps) to --header.
@@ -188,6 +189,15 @@ def licences(cache: Path, fonts: bool = True) -> str:
                 "https://github.com/Kozea/Pyphen/tree/main/pyphen/dictionaries",
                 "",
             ]
+    pdfjs = json.loads((WEB_DIR / "pdfjs.json").read_text(encoding="utf-8"))
+    out += [
+        f"== PDF.js {pdfjs['version']} (Apache License 2.0, Mozilla)",
+        "",
+        "Reads PDFs in this page. Not served by the reader: the page loads it from the",
+        f"update site when you add a PDF, with its licence beside it (pdfjs/{pdfjs['version']}/"
+        "LICENSE); https://github.com/mozilla/pdf.js",
+        "",
+    ]
     return "\n".join(out)
 
 
@@ -230,6 +240,7 @@ def build_assets(cache: Path, web_dir: Path = WEB_DIR, fonts: bool = True) -> li
     assets = [
         Asset("/", "text/html; charset=utf-8", (web_dir / "index.html").read_bytes(), True),
         Asset("/bookprep.js", "text/javascript", (web_dir / "bookprep.js").read_bytes(), True),
+        Asset("/pdfjs.json", "application/json", (web_dir / "pdfjs.json").read_bytes(), True),
         Asset("/hyph/index.json", "application/json",
               json.dumps(hyphenation_index()).encode(), True),
         Asset("/licenses.txt", "text/plain; charset=utf-8", licences(cache, fonts).encode(), True),

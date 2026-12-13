@@ -1,4 +1,4 @@
-"""bookprep: EPUB/TXT -> .t5b (+ preview PNGs and a report)."""
+"""bookprep: EPUB/TXT/PDF -> .t5b (+ preview PNGs and a report)."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def default_font() -> Path | None:
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="bookprep", description=__doc__)
-    p.add_argument("input", type=Path, help="DRM-free .epub or .txt")
+    p.add_argument("input", type=Path, help="DRM-free .epub, .txt or .pdf (with text)")
     p.add_argument("--font", type=Path, help="TTF/OTF file (default: Ubuntu from the pixi env)")
     p.add_argument(
         "--screen", choices=sorted(SCREENS), default=DEFAULT_SCREEN,
@@ -57,7 +57,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--size", type=int, help="font size in pixels (default: the screen's, 13 on t5-213)"
     )
     p.add_argument("--line-height", type=int, help="pixels per line (default: 1.2 x size)")
-    p.add_argument("--lang", help="hyphenation language (default: EPUB metadata, else nl)")
+    p.add_argument("--lang", help="hyphenation language (default: the book's, else nl)")
     p.add_argument("--out", type=Path, default=Path("out"), help="output directory")
     p.add_argument("--margin", type=int, help="left/right/top margin in px (default: the screen's)")
     p.add_argument(
@@ -156,7 +156,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {args.input} not found", file=sys.stderr)
         return 2
 
-    raw = extract(args.input)
+    try:
+        raw = extract(args.input)
+    except ValueError as e:  # an unknown file type, a PDF without text or with a password
+        print(f"error: {args.input.name}: {e}", file=sys.stderr)
+        return 1
     fallback = GlyphFallback.for_charset(font_charset(font_path))
     book = clean_book(raw, fallback)
     title = args.title or book.title

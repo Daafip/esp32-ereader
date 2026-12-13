@@ -74,6 +74,36 @@ def test_page_and_converter_assets_are_served(server):
     assert "nl" in json.loads(call(base + "/hyph/index.json")[1])["aliases"]
 
 
+def test_pdf_original_is_kept_for_restyling(server, tmp_path):
+    """A PDF's original goes to /books/.src as an EPUB's does (firmware 2.4.0 on)."""
+    base, root = server
+    assert upload(base, "book", "rapport.t5b", t5b_bytes(tmp_path))[0] == 200
+    assert upload(base, "source", "rapport.pdf", b"%PDF-1.4 fake")[0] == 200
+    assert info(base)["books"][0]["source"] == "rapport.pdf"
+    status, body = call(f"{base}/file?kind=source&name=rapport.pdf&k={CODE}")
+    assert (status, body) == (200, b"%PDF-1.4 fake")
+    assert call(f"{base}/api/book?file=rapport.t5b&k={CODE}", "DELETE")[0] == 200
+    assert not (root / "sd" / "books" / ".src" / "rapport.pdf").exists()
+
+
+def test_pdfjs_is_served_where_the_page_looks_for_it(server):
+    """The reader's page loads PDF.js from GitHub Pages; the dev server serves it itself
+    (/api/info pdfjsSite), with the pin the page fetches (pdfjs.json)."""
+    from bookprep.pdfjs import integrity
+
+    base, _ = server
+    assert info(base)["pdfjsSite"] == "/"
+    status, body = call(f"{base}/pdfjs.json")
+    assert status == 200
+    pin = json.loads(body)
+    status, body = call(f"{base}/pdfjs/{pin['version']}/pdf.min.mjs")
+    if status == 503:
+        pytest.skip("no PDF.js package (offline)")
+    assert status == 200 and integrity(body) == pin["files"]["pdf.min.mjs"]["integrity"]
+    assert call(f"{base}/pdfjs/0.0.1/pdf.min.mjs")[0] == 404
+    assert call(f"{base}/pdfjs/{pin['version']}/other.mjs")[0] == 404
+
+
 def test_code_required(server):
     base, _ = server
     assert call(f"{base}/api/info")[0] == 403

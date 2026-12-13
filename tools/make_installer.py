@@ -9,6 +9,10 @@ bootloader, the partition table, boot_app0 and the app separately, so the
 settings and reading positions in NVS (0x9000-0xDFFF) stay unless the page's
 "Erase everything" box is ticked. Serve out/installer/ over https or from
 localhost (Web Serial).
+
+The same site (GitHub Pages) also serves the reader's web page what it loads from
+the internet: its firmware updates (manifest-<board>.json) and PDF.js for reading
+PDFs (pdfjs/<version>/, pinned in firmware/web/pdfjs.json).
 """
 
 from __future__ import annotations
@@ -17,9 +21,12 @@ import argparse
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "bookprep" / "src"))
+from bookprep.pdfjs import write_pdfjs  # noqa: E402 - standard library only, no pixi needed
 # board name (BOARD_NAME), PlatformIO env, chip family, bootloader offset, label,
 # release file prefix (<prefix>-reader-<version>.bin, tools/fw_dist.sh)
 BOARDS = [
@@ -105,7 +112,7 @@ def release_parts(release: Path, version: str):
     return parts
 
 
-def build(out: Path, version: str, source=built_parts) -> list[str]:
+def build(out: Path, version: str, source=built_parts, cache: Path | None = None) -> list[str]:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -151,6 +158,8 @@ def build(out: Path, version: str, source=built_parts) -> list[str]:
         (out / f"manifest-{board}.json").write_text(json.dumps(manifest, indent=1))
         rows.append(board)
     (out / "index.html").write_text(page)
+    pdfjs = write_pdfjs(out, cache or ROOT / "firmware" / ".pio" / "fontcache")
+    print(f"{pdfjs.relative_to(out)}: PDF.js for the reader's web page")
     return rows
 
 

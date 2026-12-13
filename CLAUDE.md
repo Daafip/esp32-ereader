@@ -27,6 +27,9 @@ Phase 16: a charging indicator (a bolt beside the battery). M5PaperS3 from its c
 pin (`kChargePin`), the other boards from the voltage's course (`trackCharging()` in
 `lib/core/src/policy.*`, thresholds unverified); while charging, the reader wakes every
 3 min to redraw the battery on a page or sleep screen. Not tried on a board yet.
+Phase 17: PDFs with text, reflowed like an EPUB (no scans, no columns): on the page
+(PDF.js, loaded from GitHub Pages: needs internet), with `pixi run prep book.pdf` and in
+the book server (pdfminer.six). `bookprep/pdf.py` and `reflowPdf()` in `bookprep.js`.
 
 ## Current phase
 
@@ -56,7 +59,7 @@ intended); the web page opens in demo mode straight from disk (`?screen=4.7in`).
 | Browser installer (keeps NVS) | `pixi run installer` -> `out/installer/` (after `fw-build`) |
 | Release on GitHub | bump `FW_VERSION` and `version` in `homeassistant/t5books/config.yaml` (release.yml checks both), then `git tag vX.Y.Z && git push origin vX.Y.Z` (`.github/workflows/release.yml` builds and attaches the images and `fw-switch-<v>.apk`) |
 | Serial monitor | `pixi run fw-monitor` |
-| Convert a book | `pixi run prep book.epub --font X.ttf --out out/ --preview` (`--screen 4.7in`, `7.5in`, `7.5in-landscape`) |
+| Convert a book | `pixi run prep book.epub --font X.ttf --out out/ --preview` (`.txt`, `.pdf` too; `--screen 4.7in`, `7.5in`, `7.5in-landscape`) |
 | Font comparison | `pixi run font-sheet book.epub --font a.ttf --sizes 11 12 13` |
 | Regenerate generated headers | `pixi run devpages` (test_pages.h), `pixi run ui-fonts` (fonts/), `pixi run web` (web_assets.h from `firmware/web/`) |
 | Host tests / lint | `pixi run test`, `pixi run lint`, `pixi run fmt` |
@@ -122,6 +125,17 @@ intended); the web page opens in demo mode straight from disk (`?screen=4.7in`).
 - `firmware/web/bookprep.js` is a port of the Python `bookprep`: change both together
   and run `pixi run web-test`. `bookprep/devserver.py` mirrors the firmware's web API in
   `firmware/src/transfer.cpp`: change both together. Re-embed with `pixi run web`.
+- PDFs: reading them differs by library (PDF.js in the page, pdfminer.six in Python;
+  alike, not identical), reflowing them doesn't: `reflow()` in `bookprep/pdf.py` and
+  `reflowPdf()` in `bookprep.js` must give the same book of the same lines
+  (`test_pdf_port_matches_python`). Keep them free of what differs between the
+  languages: `js_round()` for `Math.round`, code-point lengths, Unicode categories, no
+  `\s`/`\d`. PDF.js isn't in the firmware: `firmware/web/pdfjs.json` pins it (legacy
+  build, for older phone browsers; tarball SHA-256, each file's integrity, checked again
+  by the page), `tools/make_installer.py` puts it on Pages (`pdfjs/<version>/`), the dev
+  server serves it itself. A new pin: readers keep asking for their own version, and
+  Pages only has the current one. In headless Chromium PDF.js's worker doesn't run under
+  `--virtual-time-budget`: the PDF page test runs in real time (`run_page_until`).
 - Golden image (`tests/golden/`): regenerate with `BOOKPREP_UPDATE_GOLDEN=1 pixi run test`
   only after an intended rendering change, and look at it before committing.
 - UI texts: add an id with English and Dutch text to the `T5_STRINGS` table in

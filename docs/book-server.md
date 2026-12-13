@@ -1,7 +1,8 @@
 # Book server (Home Assistant add-on)
 
 The reader downloads books by itself, over the home Wi-Fi, from a server that holds
-your EPUB library and typesets each book for the reader that asks. The server is a
+your library (EPUB, TXT, and PDFs with text, which are reflowed: `bookprep/pdf.py`) and
+typesets each book for the reader that asks. The server is a
 Home Assistant add-on (`homeassistant/t5books/`), or `pixi run book-server` on any PC.
 Like COPS for Calibre, but the result is a `.t5b` for this reader instead of an EPUB.
 

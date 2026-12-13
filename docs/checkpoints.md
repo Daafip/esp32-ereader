@@ -330,6 +330,25 @@ without a 10 mV rise). Those numbers are guesses. The serial log has
 6. **Cost:** a check that changes nothing is a wake of about a quarter of a second
    (T5-2.13). Fine while on the charger; it must not go on after unplugging.
 
+## PDFs (Phase 17)
+
+Needs firmware 2.4.0 (the page with PDF support) and PDF.js on GitHub Pages
+(`pdfjs/6.5.438/`, put there by installer.yml or release.yml). Until then:
+`pixi run web-dev --lan` on the PC (it serves PDF.js itself) shows the same page.
+
+1. **Your own PDFs**, on the phone, the reader on the home Wi-Fi: novels, a report, a
+   manual. Is the text right, are paragraphs and chapters where they should be, are
+   running headers and page numbers gone? **Send:** a PDF that comes out wrong (or what
+   went wrong: a header left in, paragraphs run together, a hyphen kept or lost).
+2. **Speed:** a long PDF (300+ pages) on the phone: how long "Reading the PDF" takes.
+3. **Offline:** the phone in the reader's own network: the page says PDF.js needs the
+   internet, nothing hangs.
+4. **Restyle and search** a PDF book from the list (the original is on the card).
+5. **Book server:** a PDF in the library folder: listed with its title and author,
+   typeset and downloaded like an EPUB.
+6. **A scan or a password:** the page says so ("no text in this PDF", "needs a
+   password").
+
 ## Book server (Phase 12: Home Assistant add-on)
 
 Needs the add-on running (`docs/book-server.md` → "Installing the add-on") and home

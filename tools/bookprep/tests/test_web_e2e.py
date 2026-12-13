@@ -430,3 +430,58 @@ def test_page_saves_and_restores_the_settings(tmp_path):
         assert refused == "error: Not a settings file of the reader."
     finally:
         srv.shutdown()
+
+
+def run_page_until(url: str, done, timeout: float = 120) -> bool:
+    """Chromium in real time until done() (or the timeout): PDF.js's worker doesn't run
+    under --virtual-time-budget, so a page that reads a PDF can't be dumped that way."""
+    import tempfile
+    import time
+
+    with tempfile.TemporaryDirectory() as profile:
+        proc = subprocess.Popen(
+            [chromium(), "--headless=new", "--disable-gpu", "--no-first-run",
+             f"--user-data-dir={profile}", url],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )  # fmt: skip
+        try:
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < timeout:
+                if done():
+                    return True
+                time.sleep(0.25)
+            return False
+        finally:
+            proc.terminate()
+            proc.wait(10)
+
+
+def test_page_reads_a_pdf_with_pdfjs_and_uploads_it(tmp_path):
+    """A PDF on the page: PDF.js from the update site (the dev server serves it, as GitHub
+    Pages does for the reader), checked against pdfjs.json, read into the same book as
+    Python bookprep makes, typeset and sent with the PDF kept for "Restyle"."""
+    from pdfcases import sample_pdf
+
+    from bookprep.devserver import make_server
+    from bookprep.pdfjs import pdfjs_files
+
+    try:
+        pdfjs_files(ROOT / "firmware" / ".pio" / "fontcache")
+    except OSError as e:
+        pytest.skip(f"no PDF.js package (offline): {e}")
+    srv = make_server(tmp_path, "1234", port=0, fonts=False, update_site="/updates/")
+    pdf = sample_pdf(tmp_path / "www" / "sample.pdf")
+    sd = tmp_path / "sd" / "books"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/?k=1234#typeset=sample.pdf&upload"
+        # the settings go last, after the book and its original
+        assert run_page_until(url, (sd / ".src" / "sample.json").exists), "nothing uploaded"
+    finally:
+        srv.shutdown()
+    book = T5BFile(sd / "sample.t5b")
+    assert (book.header.title, book.header.author) == ("The Sample Book", "A. Writer")
+    assert [e.title for e in book.toc] == ["One", "Two", "Three"]
+    assert book.cover is None
+    assert (sd / ".src" / "sample.pdf").read_bytes() == pdf.read_bytes()
+    assert json.loads((sd / ".src" / "sample.json").read_text())["screen"] == "t5-213"

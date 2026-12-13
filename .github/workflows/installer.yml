@@ -12,6 +12,7 @@ on:
     paths:
       - installer/**
       - tools/make_installer.py
+      - firmware/web/pdfjs.json  # PDF.js for the reader's web page (pdfjs/<version>/)
       - tools/make_fdroid_repo.sh
       - android/fdroid/**
       - .github/workflows/installer.yml

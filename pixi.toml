@@ -20,6 +20,7 @@ ruff = ">=0.6"
 fonttools = ">=4.50"
 font-ttf-ubuntu = ">=0.83"
 freetype = ">=2.13"
+"pdfminer.six" = ">=20260107"
 
 [pypi-dependencies]
 bookprep = { path = "tools/bookprep", editable = true }

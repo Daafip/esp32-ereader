@@ -1,0 +1,20 @@
+{
+  "comment": "PDF.js for reading PDFs in the page (legacy build: older phone browsers too). Not in the firmware: the page loads it from the update site (GitHub Pages, pdfjs/<version>/), where tools/make_installer.py puts it. The tarball's SHA-256 and the files' integrity are checked; tools/bookprep/tests/test_pdf.py checks this file against the tarball.",
+  "version": "6.5.438",
+  "tarball": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz",
+  "sha256": "7461aefcd27c4ef0dd76f9ca5760f09466eb6b3f934432670c12132e7b3d6faa",
+  "files": {
+    "pdf.min.mjs": {
+      "from": "package/legacy/build/pdf.min.mjs",
+      "integrity": "sha384-8Nzt4NtLKsO5Ksqwrdc+JzLh0297H8590bi0lcBPKcMRxReio/DNZsRsiBMZydqe"
+    },
+    "pdf.worker.min.mjs": {
+      "from": "package/legacy/build/pdf.worker.min.mjs",
+      "integrity": "sha384-h2OX4gf3I6e1sZFfB/7wpAKzqaygzUba1e7GWT5x1gZqWrNDRIrSERQHlEFPSfu+"
+    },
+    "LICENSE": {
+      "from": "package/LICENSE",
+      "integrity": "sha384-dIfJx5IERVwWkDwmUITjq6FFmOOiUluv24tT2o6vrjEpXyjYGE/BIj5rw25rSNr0"
+    }
+  }
+}

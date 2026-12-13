@@ -2,7 +2,7 @@ configuration:
   library:
     name: Bibliotheekmap
     description: >-
-      Map met je EPUB- en TXT-boeken, ook in submappen (een Calibre-bibliotheek
+      Map met je EPUB-, TXT- en PDF-boeken, ook in submappen (een Calibre-bibliotheek
       daarin wordt overgeslagen: dat zijn kopieën). /share en /media zijn leesbaar.
   profiles:
     name: Profielen

@@ -2,7 +2,7 @@ configuration:
   library:
     name: Library folder
     description: >-
-      Folder with your EPUB and TXT books, subfolders included (a Calibre library
+      Folder with your EPUB, TXT and PDF books, subfolders included (a Calibre library
       inside it is skipped: its books are copies). /share and /media are readable.
   profiles:
     name: Profiles

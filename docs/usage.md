@@ -44,8 +44,8 @@ Other ways:
 ## Books
 
 **From your phone (no laptop):** start Wi-Fi transfer on the reader (below), open the
-page and drop an `.epub` or `.txt`. A sheet opens with a pixel-exact preview of the
-reader's screen and the typesetting options:
+page and drop an `.epub`, `.txt` or `.pdf` (see "PDFs" below). A sheet opens with a
+pixel-exact preview of the reader's screen and the typesetting options:
 
 - **Font:** Ubuntu (default), Literata, Atkinson Hyperlegible, Merriweather,
   OpenDyslexic, system fonts, or "Add a font…" with any `.ttf`/`.otf`/`.woff2` (stored
@@ -75,6 +75,19 @@ Large books take a moment: Max Havelaar is 3600 pages, ~14 MB to send to the T5-
 (about 55 MB to the T5-4.7", whose pages are 17× bigger). Keep the phone's screen on
 while it uploads.
 
+**PDFs** with text (not scans) are reflowed: their text is typeset like an EPUB's, in
+your font and size, so a book made for print reads on the 250×122 screen too. The page
+leaves out running headers, footers and page numbers; it finds paragraphs (indents,
+gaps, short last lines), joins words hyphenated at line ends (keeping real hyphens like
+"well-known": the PDF's own words tell them apart), keeps line breaks in verse, and
+puts chapters at the PDF's bookmarks (or at its headings when it has fewer than three).
+Title, author and language come from the PDF. What it can't do: two columns (papers),
+tables, footnotes (they end up in the text), pictures, and scans (no text: the page
+says so). Reading a PDF needs PDF.js, which isn't in the reader's flash: the page loads
+it from the internet (GitHub Pages) when you add a PDF, so put the reader on your home
+Wi-Fi first (⚙ Settings), or convert on the PC. The reader keeps the PDF for Restyle
+(firmware 2.4.0 on; an older reader takes the book without it).
+
 **A FireBeetle 7.5" without a card** (`reader_firebeetle75_flash`) keeps its books in
 its flash: room for about 170 pages (a 7.5" page is about 10 KB compressed), enough to
 try it out. When a book doesn't fit, the page asks which part to send: pick a chapter or
@@ -95,7 +108,8 @@ ESPHome's own partition layout every switch erases the books in the flash and bo
 firmwares' settings (the app asks first); built on the reader's layout, both stay. See
 [firmware-switcher.md](firmware-switcher.md).
 
-**On the PC:** `pixi run prep book.epub --out out/ --preview` (`--font`, `--size`, `--mono`,
+**On the PC:** `pixi run prep book.epub --out out/ --preview` (or `book.txt`, `book.pdf`;
+`--font`, `--size`, `--mono`,
 `--lang`, `--bionic`, `--no-cover`, ...: `pixi run prep --help`; add `--screen 4.7in` for
 the 4.7" readers, `--screen 7.5in` or `7.5in-landscape` for the 7.5", `--max-pages N` for
 only the first pages), then copy `out/<book>.t5b` to `/books/` (or a folder in it) on the
@@ -133,7 +147,7 @@ starts the book server instead, when one is set: see "Book server").
 2. **Open the page**: as soon as a device joins, the screen shows a second QR code
    with the page address and a 4-digit code. Typing `http://192.168.4.1` works too;
    the page then asks for the code.
-3. Drop `.epub`/`.txt` files (typeset in the browser, see "Books") or ready `.t5b`
+3. Drop `.epub`/`.txt`/`.pdf` files (typeset in the browser, see "Books") or ready `.t5b`
    files on the page. It lists the books on the card with how far you've read each,
    and can open, restyle, move or delete them.
 4. Hold the button on the reader when done (touch: "done"; M5Paper switch: press).
@@ -183,7 +197,8 @@ settings, positions, statistics and the home Wi-Fi from the reader, then restart
 ## Book server (books from Home Assistant)
 
 With the *T5 book server* add-on in Home Assistant (`docs/book-server.md`), the reader
-gets books by itself: Menu → **Book server**. The add-on holds your EPUB library and
+gets books by itself: Menu → **Book server**. The add-on holds your library (EPUB, TXT
+and PDFs with text) and
 typesets each book for this reader; its configuration has the profiles (font, size,
 ...), so on the reader you only choose a profile (if its screen has several) and a book.
 

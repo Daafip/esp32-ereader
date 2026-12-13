@@ -1,4 +1,4 @@
-"""Book server: a folder of EPUB/TXT books, typeset on request for the reader that
+"""Book server: a folder of EPUB/TXT/PDF books, typeset on request for the reader that
 asks, per profile (screen, font, size, ...), and downloaded by the reader itself over
 Wi-Fi (Menu -> Book server). Runs as a Home Assistant add-on (homeassistant/t5books)
 or on any PC:
@@ -74,7 +74,7 @@ def code_id() -> str:
     even under the same version (a local add-on rebuilt from your working copy)."""
     here = Path(__file__).parent
     h = hashlib.sha1()
-    for name in ("cli", "extract", "layout", "normalize", "render", "t5b"):
+    for name in ("cli", "extract", "layout", "normalize", "pdf", "render", "t5b"):
         h.update((here / f"{name}.py").read_bytes())
     return h.hexdigest()[:12]
 
@@ -731,7 +731,7 @@ def build_app(options: dict, cache: Path, font_cache: Path, font_dirs: list[Path
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="book-server", description=__doc__.split("\n\n")[0])
     p.add_argument("--options", type=Path, help="JSON options (the add-on's /data/options.json)")
-    p.add_argument("--library", type=Path, help="folder with EPUB/TXT books")
+    p.add_argument("--library", type=Path, help="folder with EPUB/TXT/PDF books")
     p.add_argument("--cache", type=Path, default=Path("out/book-server/cache"))
     p.add_argument("--font-cache", type=Path, default=Path("out/book-server/fonts"),
                    help="bundled fonts as TTF (made on first use)")  # fmt: skip

@@ -32,9 +32,9 @@ updates over USB only).
 ## How it works
 
 Books are typeset ahead of time into 1-bit page images (`.t5b`), so the reader only
-copies pages to the screen. Drop an EPUB or TXT on the reader's Wi-Fi page and your
-phone does the typesetting (font, size, margins, hyphenation), or convert on a PC with
-`pixi run prep book.epub`. More in [docs/usage.md](docs/usage.md); hardware notes in
+copies pages to the screen. Drop an EPUB, TXT or PDF (with text: it is reflowed) on the
+reader's Wi-Fi page and your phone does the typesetting (font, size, margins,
+hyphenation), or convert on a PC with `pixi run prep book.epub`. More in [docs/usage.md](docs/usage.md); hardware notes in
 [docs/hardware.md](docs/hardware.md), [docs/hardware-t5-47.md](docs/hardware-t5-47.md)
 and [docs/hardware-m5paper.md](docs/hardware-m5paper.md).
 

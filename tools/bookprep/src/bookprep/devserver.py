@@ -18,6 +18,8 @@ update is kept in <root>/firmware/<name>.
 
 Unlike the reader, /api/info can name the page's update site (--update-site, e.g.
 a local folder under <root>/www for the tests); without it the page asks GitHub.
+It also serves PDF.js itself (/pdfjs/<version>/, "pdfjsSite" in /api/info), which the
+reader's page loads from GitHub Pages, so PDFs work here without it (pdfjs.py).
 """
 
 from __future__ import annotations
@@ -36,17 +38,19 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .layout import DEFAULT_SCREEN, SCREENS, Screen
+from .pdfjs import pdfjs_files, pin
 from .t5b import T5BFile, stride_for
 from .webassets import build_assets, write_files
 
 KINDS = {
     "book": ("books", (".t5b",), 64 << 20),
-    "source": ("books/.src", (".epub", ".txt"), 64 << 20),
+    "source": ("books/.src", (".epub", ".txt", ".pdf"), 64 << 20),
     "meta": ("books/.src", (".json",), 64 << 10),
     "font": ("fonts", (".ttf", ".otf", ".woff", ".woff2"), 8 << 20),
     "sleep": ("sleep", (".bin",), 0),  # one page, or a square (picture_sizes)
 }
-MIME = {".epub": "application/epub+zip", ".txt": "text/plain", ".json": "application/json",
+MIME = {".epub": "application/epub+zip", ".txt": "text/plain", ".pdf": "application/pdf",
+        ".json": "application/json",
         ".ttf": "font/ttf", ".otf": "font/otf", ".woff": "font/woff", ".woff2": "font/woff2",
         ".t5b": "application/octet-stream", ".bin": "application/octet-stream"}  # fmt: skip
 # /api/info "board" (firmware: BOARD_NAME), one per screen size for the dev server.
@@ -173,6 +177,7 @@ class Handler(SimpleHTTPRequestHandler):
     card_bytes: int | None = None  # a fake card this small (--card-mb), else the real disk
     update_site: str | None = None  # the page's releases (--update-site), else GitHub
     ota: bool = True  # False: no second app slot, as the FireBeetle's flash build (--no-ota)
+    pdfjs_cache: dict[str, bytes] | None = None  # the pinned PDF.js files, once fetched
 
     def log_message(self, fmt, *args):
         if not self.path.startswith(("/fonts/", "/hyph/")):
@@ -317,6 +322,8 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/wifi": self.wifi, "/api/mqtt": self.mqtt}  # fmt: skip
         if path in routes:
             return routes[path]()
+        if path.startswith("/pdfjs/") and path.count("/") == 3:
+            return self.pdfjs(path)
         self.path = path  # static: drop the query string
         return super().do_GET()
 
@@ -407,7 +414,7 @@ class Handler(SimpleHTTPRequestHandler):
             pages = book.header.page_count
             pos = state["positions"].get(rel, 0)
             originals = self.sd("source").glob(path.stem + ".*")
-            source = next((p.name for p in originals if p.suffix in (".epub", ".txt")), None)
+            source = next((p.name for p in originals if p.suffix in KINDS["source"][1]), None)
             books.append({
                 "file": rel,
                 "folder": rel.rsplit("/", 1)[0] if "/" in rel else "",
@@ -448,7 +455,29 @@ class Handler(SimpleHTTPRequestHandler):
             "screen": screen, "battery": -1, "total": total, "free": free, "ota": self.ota,
             "stats": stats, "books": books, "fonts": fonts, "pictures": pictures,
             **({"updateSite": self.update_site} if self.update_site else {}),
+            "pdfjsSite": "/",  # dev server only: it serves PDF.js itself (pdfjs())
         })  # fmt: skip
+
+    def pdfjs(self, path: str):
+        """/pdfjs/<version>/<file>: the pinned PDF.js, fetched once into the cache."""
+        _, _, version, name = path.split("/", 3)
+        try:
+            files = Handler.pdfjs_cache or pdfjs_files(Path("firmware/.pio/fontcache"))
+        except (OSError, ValueError) as e:  # offline: as the reader's page without internet
+            return self.send_json(503, {"error": f"PDF.js not available: {e}"})
+        Handler.pdfjs_cache = files
+        if version != pin()["version"] or name not in files:
+            return self.send_json(404, {"error": "not found"})
+        data = files[name]
+        self.send_response(200)
+        self.send_header(
+            "Content-Type", "text/javascript" if name.endswith(".mjs") else "text/plain"
+        )
+        self.send_header("Access-Control-Allow-Origin", "*")  # as GitHub Pages
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        return None
 
     def read_upload(self) -> tuple[str, bytes] | None:
         length = int(self.headers.get("Content-Length", 0))

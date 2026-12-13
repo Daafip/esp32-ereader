@@ -6,6 +6,30 @@ const path = require("path");
 const B = require(path.join(__dirname, "..", "bookprep.js"));
 
 const cases = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+// test_pdf_port_matches_python: the PDF cases only (a CommonJS script may return).
+if (cases.pdf) {
+  (async () => {
+    const p = cases.pdf;
+    const pdf = {
+      reflow: p.docs.map(([doc, name]) => B.reflowPdf(doc, name)),
+      runs: p.runs.map((runs) => B.linesFromRuns(runs.map(([text, x, y, size, width]) => ({ text, x, y, size, width })))),
+    };
+    if (p.pdfjs) {
+      const { pathToFileURL } = require("url");
+      const pdfjs = await import(pathToFileURL(p.pdfjs).href);
+      // Node runs the worker in this thread; its file is the one the page loads
+      pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(path.join(path.dirname(p.pdfjs), "pdf.worker.min.mjs")).href;
+      pdf.files = [];
+      for (const [file, name] of p.files) {
+        const bytes = fs.readFileSync(file);
+        pdf.files.push({ lines: await B.pdfLines(bytes, pdfjs), book: await B.extract(bytes, name, { pdfjs }) });
+      }
+    }
+    process.stdout.write(JSON.stringify(pdf));
+  })();
+  return;
+}
+
 const mono = (s) => 6 * [...s].length;
 const out = {};
 

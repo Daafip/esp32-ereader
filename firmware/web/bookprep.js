@@ -1,5 +1,5 @@
 /*
- * bookprep.js: EPUB/TXT -> .t5b in the browser.
+ * bookprep.js: EPUB/TXT/PDF -> .t5b in the browser.
  *
  * A port of tools/bookprep (Python): same extraction, normalisation, pyphen
  * hyphenation, line breaking, pagination and file format. Keep the two in step;
@@ -375,10 +375,267 @@
     return { title: fileName.replace(/\.[^.]*$/, ""), author: "", language: null, chapters };
   }
 
-  async function extract(buffer, fileName) {
+  // --- PDF with text (port of tools/bookprep/src/bookprep/pdf.py) ---------------------
+  //
+  // pdfLines() reads a PDF with PDF.js (the page loads it on demand; tests pass
+  // pdfjs-dist) into lines: per page each line's text, left and right edge, baseline
+  // from the top and font size, plus the bookmarks and metadata. Python reads them with
+  // pdfminer.six, which may differ a little on awkward PDFs. reflowPdf() turns lines
+  // into a book exactly as reflow() in pdf.py does (test_webport.py checks it).
+
+  const PDF_TERMINAL = ".!?:;\"”’»)…";
+  const PDF_HYPHENS = "-\u2010\u00ad";
+  const PDF_DASHES = "—–";
+  const cpLen = (s) => [...s].length;
+  const isLetter = (c) => /\p{L}/u.test(c);
+  const pdfHalf = (x) => Math.round(x * 2) / 2;
+
+  // The value with the most weight; on a tie the one that got there first.
+  function pdfMode(pairs) {
+    const count = new Map();
+    let best = null, bestN = 0;
+    for (const [value, weight] of pairs) {
+      const n = (count.get(value) || 0) + weight;
+      count.set(value, n);
+      if (n > bestN) { best = value; bestN = n; }
+    }
+    return best;
+  }
+
+  const pdfWordBeforeEnd = (text) => (text.match(/\p{L}+(?:-\p{L}+)*$/u) || [""])[0];
+  const pdfLeadingLetters = (text) => (text.match(/^\p{L}+/u) || [""])[0];
+  const pdfSignature = (text) => text.toLowerCase().replace(/[0-9]+/g, "#");
+  const pdfFurnitureText = (text) => /^[0-9ivxlcIVXLC]+$/.test(text) || !/[\p{L}\p{N}]/u.test(text);
+
+  // A paragraph's text with its next line.
+  function pdfJoin(text, line, sep, words, keepByDefault) {
+    const last = text.slice(-1), before = text.slice(-2, -1);
+    if (sep === " " && last === "\u00ad") return text.slice(0, -1) + line; // always a broken word
+    if (sep === " " && text.length >= 2 && PDF_HYPHENS.includes(last) && before !== " ") {
+      const head = pdfWordBeforeEnd(text.slice(0, -1)), tail = pdfLeadingLetters(line);
+      if (!head || !tail) return text.slice(0, -1) + "-" + line; // 1914-1918
+      const keep = /^\p{Lu}/u.test(tail) || (!words.has((head + tail).toLowerCase())
+        && (words.has((head + "-" + tail).toLowerCase()) || keepByDefault));
+      return text.slice(0, -1) + (keep ? "-" : "") + line;
+    }
+    if (sep === " " && PDF_DASHES.includes(last) && text.length >= 2 && before !== " ") return text + line;
+    return text + sep + line;
+  }
+
+  // Lines (as pdfLines() makes them) -> a book of chapters, headings and paragraphs.
+  function reflowPdf(doc, fileName = "book.pdf") {
+    const pages = doc.pages;
+    const every = pages.flatMap((p) => p.lines);
+    if (!every.length) throw new Error("no text in this PDF: is it a scan? Only PDFs with text work");
+    const body = pdfMode(every.map((l) => [pdfHalf(l.size), cpLen(l.text)]));
+
+    // 1. page furniture
+    const edges = pages.map((p) => {
+      const order = p.lines.map((_, k) => k).sort((a, b) => p.lines[a].y - p.lines[b].y);
+      return new Set(order.slice(0, 2).concat(order.slice(-2)));
+    });
+    const seen = new Map();
+    pages.forEach((p, i) => {
+      for (const sig of new Set([...edges[i]].map((k) => pdfSignature(p.lines[k].text)))) seen.set(sig, (seen.get(sig) || 0) + 1);
+    });
+    const repeat = Math.max(3, pages.length * 0.2);
+    const furniture = (i, k) => {
+      const l = pages[i].lines[k];
+      return edges[i].has(k) && (seen.get(pdfSignature(l.text)) >= repeat || pdfFurnitureText(l.text)
+        || (l.size < body * 0.85 && cpLen(l.text) < 60));
+    };
+    const lines = [];
+    pages.forEach((p, i) => p.lines.forEach((l, k) => { if (!furniture(i, k)) lines.push({ ...l, page: i }); }));
+
+    // 2. each page's text edges, the line pitch
+    const isBody = (l) => Math.abs(l.size - body) <= body * 0.08;
+    const left = [], right = [];
+    pages.forEach((_, i) => {
+      const b = lines.filter((l) => l.page === i && isBody(l));
+      left.push(b.length ? pdfMode(b.map((l) => [Math.round(l.x0), 1])) : 0);
+      right.push(b.length ? Math.max(...b.map((l) => l.x1)) : 0);
+    });
+    const pitches = [];
+    for (let i = 1; i < lines.length; i++) {
+      const a = lines[i - 1], b = lines[i];
+      if (a.page === b.page && isBody(a) && isBody(b) && b.y > a.y) pitches.push([pdfHalf(b.y - a.y), 1]);
+    }
+    const pitch = pdfMode(pitches) || body * 1.2;
+
+    // 3. the document's own words: broken word or real hyphen
+    const words = new Set();
+    for (const l of lines) for (const w of l.text.match(/\p{L}+(?:-\p{L}+)*/gu) || []) words.add(w.toLowerCase());
+    let joins = 0, keeps = 0;
+    for (let i = 1; i < lines.length; i++) {
+      const a = lines[i - 1].text, b = lines[i].text;
+      if (a.length < 2 || !PDF_HYPHENS.includes(a.slice(-1))) continue;
+      const head = pdfWordBeforeEnd(a.slice(0, -1)), tail = pdfLeadingLetters(b);
+      if (!head || !tail || !/^\p{Ll}/u.test(tail)) continue;
+      if (words.has((head + tail).toLowerCase())) joins++;
+      else if (words.has((head + "-" + tail).toLowerCase())) keeps++;
+    }
+    const keepByDefault = keeps > joins;
+
+    // 4. headings and paragraphs
+    const blocks = [];
+    let para = null, prev = null, dropCap = "";
+    for (const l of lines) {
+      const text = l.text, n = cpLen(text);
+      const heading = l.size >= body * 1.18 && n < 150;
+      if (heading && n === 1 && /^\p{Lu}$/u.test(text)) { para = null; prev = l; dropCap = text; continue; }
+      if (dropCap && !heading) {
+        para = { kind: "text", text: dropCap + text, page: l.page, y: l.y };
+        blocks.push(para);
+        prev = l; dropCap = "";
+        continue;
+      }
+      dropCap = "";
+      if (heading) {
+        para = null;
+        const last = blocks[blocks.length - 1];
+        if (last && last.kind === "heading" && prev && prev.page === l.page && l.y - prev.y < 2.2 * l.size) last.text += " " + text;
+        else blocks.push({ kind: "heading", text, page: l.page, y: l.y });
+        prev = l;
+        continue;
+      }
+      let start = para === null, sep = " ";
+      if (para !== null && prev !== null) {
+        const gap = prev.page === l.page ? l.y - prev.y : pitch;
+        const indent = body * 0.5;
+        const indented = l.x0 > left[l.page] + indent
+          && !(prev.x0 > left[prev.page] + indent && Math.abs(l.x0 - prev.x0) < 1);
+        const firstWord = cpLen(text.split(" ")[0]) + 1;
+        const charW = (l.x1 - l.x0) / Math.max(1, n);
+        const endedEarly = right[prev.page] - prev.x1 > firstWord * charW;
+        if (gap > pitch * 1.45 || gap < 0 || indented) start = true;
+        else if (endedEarly) {
+          if (PDF_TERMINAL.includes(prev.text.slice(-1))) start = true;
+          else sep = "\n"; // a line break of its own: verse, an address
+        }
+      }
+      if (start) {
+        para = { kind: "text", text, page: l.page, y: l.y };
+        blocks.push(para);
+      } else para.text = pdfJoin(para.text, text, sep, words, keepByDefault);
+      prev = l;
+    }
+
+    // 5. chapters at the bookmarks, or at the headings when there are fewer than three
+    const starts = doc.outline.length >= 3
+      ? [...doc.outline].sort((a, b) => a.page - b.page || a.y - b.y)
+      : blocks.filter((b) => b.kind === "heading").map((b) => ({ title: b.text, page: b.page, y: b.y }));
+    const chapters = [];
+    let k = 0;
+    for (const b of blocks) {
+      while (k < starts.length && (starts[k].page < b.page || (starts[k].page === b.page && starts[k].y <= b.y + 2))) {
+        chapters.push({ title: starts[k].title, blocks: [] });
+        k++;
+      }
+      if (!chapters.length) chapters.push({ title: null, blocks: [] });
+      chapters[chapters.length - 1].blocks.push({ kind: b.kind, text: b.text });
+    }
+    const meta = doc.meta || {};
+    let title = (meta.title || "").trim();
+    if (!title || /\.(docx?|odt|rtf|pages|indd|tex|txt|pdf)$/i.test(title)) title = fileName.replace(/^.*\//, "").replace(/\.[^.]*$/, "");
+    return {
+      title, author: (meta.author || "").trim(), language: (meta.language || "").trim() || null,
+      chapters: chapters.filter((c) => c.blocks.length),
+    };
+  }
+
+  function cleanPdfText(text) {
+    return text.replace(/[\ufb00-\ufb06]/g, (m) => m.normalize("NFKC"))
+      .replace(/[\x00-\x1f\x7f]/g, "").split(/\s+/).filter(Boolean).join(" ");
+  }
+
+  // Runs of text in drawing order ({ text, x, y, size, width }, y the baseline from the
+  // top) -> lines. Same rules as lines_from_runs() in pdf.py.
+  function linesFromRuns(runs) {
+    const lines = [];
+    let line = null;
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const close = () => {
+      const text = line ? cleanPdfText(line.text) : "";
+      if (text) lines.push({ text, x0: r1(line.x0), x1: r1(line.x1), y: r1(line.y), size: line.chars ? r1(line.sum / line.chars) : 0 });
+      line = null;
+    };
+    for (const { text, x, y, size, width } of runs) {
+      if (!text || (!line && !text.trim())) continue; // a line starts at its first letter
+      if (line && (Math.abs(y - line.y) > 0.4 * Math.max(size, line.size0) || x < line.x1 - size)) close();
+      if (!line) line = { text: "", x0: x, x1: x, y, size0: size, sum: 0, chars: 0 };
+      const raisedInitial = line.text.length === 1 && line.size0 >= 1.5 * size; // a big first letter
+      if (x - line.x1 > 0.15 * size && line.text && !/\s$/.test(line.text) && !/^\s/.test(text) && !raisedInitial) line.text += " ";
+      line.text += text;
+      line.x1 = Math.max(line.x1, x + width);
+      const visible = text.replace(/\s/g, "").length;
+      line.sum += size * visible;
+      line.chars += visible;
+    }
+    close();
+    return lines;
+  }
+
+  async function pdfLines(buffer, pdfjs, onProgress) {
+    // a copy: PDF.js hands its data to the worker, and the page still needs the original
+    const task = pdfjs.getDocument({
+      data: new Uint8Array(buffer).slice(), isEvalSupported: false, disableFontFace: true,
+      useSystemFonts: false, verbosity: 0,
+    });
+    try {
+      const doc = await task.promise;
+      const pages = [];
+      for (let n = 1; n <= doc.numPages; n++) {
+        const page = await doc.getPage(n);
+        const vp = page.getViewport({ scale: 1 });
+        const runs = [];
+        for (const it of (await page.getTextContent()).items) {
+          if (!it.str) continue;
+          const m = pdfjs.Util.transform(vp.transform, it.transform);
+          if (!(m[0] > 0) || Math.abs(m[1]) > 0.1 * m[0]) continue; // turned or vertical text
+          runs.push({ text: it.str, x: m[4], y: m[5], size: Math.abs(m[3]), width: it.width });
+        }
+        pages.push({ w: vp.width, h: vp.height, lines: linesFromRuns(runs) });
+        page.cleanup();
+        if (onProgress && (n % 10 === 0 || n === doc.numPages)) onProgress(n, doc.numPages);
+      }
+      const outline = [];
+      for (const item of (await doc.getOutline()) || []) {
+        let dest = item.dest;
+        if (typeof dest === "string") dest = await doc.getDestination(dest).catch(() => null);
+        if (!Array.isArray(dest) || !dest.length) continue;
+        let page;
+        try { page = typeof dest[0] === "number" ? dest[0] : await doc.getPageIndex(dest[0]); } catch (e) { continue; }
+        if (!(page >= 0 && page < pages.length)) continue;
+        const at = { XYZ: 3, FitH: 2, FitBH: 2 }[dest[1] && dest[1].name];
+        const top = at === undefined ? null : dest[at];
+        const vp = (await doc.getPage(page + 1)).getViewport({ scale: 1 });
+        const y = typeof top === "number" ? vp.convertToViewportPoint(0, top)[1] : 0;
+        outline.push({ title: cleanPdfText(item.title || ""), page, y: Math.round(y * 10) / 10 });
+      }
+      const { info } = await doc.getMetadata().catch(() => ({ info: {} }));
+      const str = (v) => (typeof v === "string" ? cleanPdfText(v) : "");
+      return { meta: { title: str(info.Title), author: str(info.Author), language: str(info.Language) }, outline, pages };
+    } catch (err) {
+      if (err && err.name === "PasswordException") throw new Error("this PDF needs a password");
+      throw err;
+    } finally {
+      await task.destroy();
+    }
+  }
+
+  async function extractPdf(buffer, fileName, pdfjs, onProgress) {
+    return reflowPdf(await pdfLines(buffer, pdfjs, onProgress), fileName);
+  }
+
+  // opts.pdfjs: the PDF.js module, needed for a .pdf (opts.onProgress(page, pages)).
+  async function extract(buffer, fileName, opts = {}) {
     if (/\.epub$/i.test(fileName)) return extractEpub(buffer, fileName);
     if (/\.txt$/i.test(fileName)) return extractTxt(buffer, fileName);
-    throw new Error("unsupported file: expected .epub or .txt");
+    if (/\.pdf$/i.test(fileName)) {
+      if (!opts.pdfjs) throw new Error("reading a PDF needs PDF.js");
+      return extractPdf(buffer, fileName, opts.pdfjs, opts.onProgress);
+    }
+    throw new Error("unsupported file: expected .epub, .txt or .pdf");
   }
 
   // --- normalisation ------------------------------------------------------------------
@@ -1048,7 +1305,7 @@
 
   return {
     defaults, screens, screenFor, geometry, lineHeightFor, openZip, resolvePath, htmlToBlocks, extractEpub, extractTxt,
-    extract, normalizeText, cleanBook, parsePatterns, languageFallback, Hyphenator, dashBreaks,
+    extract, extractPdf, pdfLines, linesFromRuns, reflowPdf, normalizeText, cleanBook, parsePatterns, languageFallback, Hyphenator, dashBreaks,
     breakLines, bookItems, paginate, layoutBook, tocEntries, encodeStr, writeT5b, compressPage, assembleT5b, t5bSize, partTitle,
     partOf, pagesThatFit, bookParts, packPixels,
     createRenderer, unpackToRgba, typeset, writeBook, slug, NBSP, toGray, autocontrast, dither,

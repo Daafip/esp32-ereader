@@ -1,4 +1,5 @@
-"""Turn a DRM-free EPUB or a plain-text file into chapters of blocks.
+"""Turn a DRM-free EPUB or a plain-text file into chapters of blocks (a PDF with
+text: pdf.py).
 
 v1 keeps only text structure: paragraphs, headings, forced line breaks (``\\n``
 inside a paragraph), scene breaks (``<hr>``) and an ``[image]`` placeholder.
@@ -62,7 +63,11 @@ def extract(path: Path) -> Book:
         return extract_epub(path)
     if suffix == ".txt":
         return extract_txt(path)
-    raise ValueError(f"unsupported input {path.name!r}: expected .epub or .txt")
+    if suffix == ".pdf":
+        from .pdf import extract_pdf  # pdf.py imports this module
+
+        return extract_pdf(path)
+    raise ValueError(f"unsupported input {path.name!r}: expected .epub, .txt or .pdf")
 
 
 # --- EPUB --------------------------------------------------------------------

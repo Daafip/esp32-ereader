@@ -263,3 +263,72 @@ def test_port_matches_python(tmp_path, sample_epub, mono):
     with zipfile.ZipFile(sample_epub) as z:
         assert js["zip"]["names"] == sorted(z.namelist())
         assert js["zip"]["container"] == z.read("META-INF/container.xml").decode()
+
+
+def py_book(book) -> dict:
+    """A book as bookprep.js returns one."""
+    return {
+        "title": book.title,
+        "author": book.author,
+        "language": book.language,
+        "chapters": [
+            {"title": c.title, "blocks": [{"kind": b.kind, "text": b.text} for b in c.blocks]}
+            for c in book.chapters
+        ],
+    }
+
+
+PDF_RUNS = [
+    # (text, x, y, size, width): a raised initial, leading spaces, a superscript note
+    # mark (its own baseline), a gap with no space drawn, ligatures, control characters
+    [("T", 40, 110, 30, 18), ("his is it", 62, 110, 10, 40), ("   ", 40, 124, 10, 7),
+     ("next", 40, 124, 10, 20), ("1", 61, 121, 6, 3), ("words", 70, 124, 10, 25)],
+    [("\N{LATIN SMALL LIGATURE FI}ne \N{LATIN SMALL LIGATURE FFL}", 40, 50, 10, 30),
+     ("\x18\x02", 75, 50, 10, 8), ("back", 30, 64, 10, 20), ("left", 10, 64, 10, 18)],
+    [("Caf\N{LATIN SMALL LETTER E WITH ACUTE}", 40, 50.04, 11, 22.15)],
+]  # fmt: skip
+
+
+def test_pdf_port_matches_python(tmp_path):
+    """bookprep.js's reflowPdf() makes the same book of the same lines as pdf.py's
+    reflow(), and reads a PDF with PDF.js as pdf.py does with pdfminer.six."""
+    from pdfcases import reflow_docs, sample_pdf
+
+    from bookprep.pdf import extract_pdf, lines_from_runs, pdf_lines, reflow
+    from bookprep.pdfjs import pdfjs_files
+
+    pdf = sample_pdf(tmp_path / "sample.pdf")
+    docs = [[d, "x.pdf"] for d in reflow_docs()] + [[pdf_lines(pdf), "sample.pdf"]]
+    pdfjs = None
+    try:
+        files = pdfjs_files(ROOT / "firmware" / ".pio" / "fontcache")
+        for name, data in files.items():
+            (tmp_path / name).write_bytes(data)
+        pdfjs = str(tmp_path / "pdf.min.mjs")
+    except OSError:
+        pass  # offline: the reflow is still compared
+    cases = {
+        "pdf": {"docs": docs, "runs": PDF_RUNS, "pdfjs": pdfjs, "files": [[str(pdf), "sample.pdf"]]}
+    }
+    js = run_node(cases, tmp_path)
+
+    for (doc, name), got in zip(docs, js["reflow"], strict=True):
+        assert got == py_book(reflow(doc, name))
+    assert js["runs"] == [lines_from_runs(runs) for runs in PDF_RUNS]
+    assert [ln["text"] for ln in js["runs"][0]] == ["This is it", "next 1 words"]
+    if pdfjs is None:
+        pytest.skip("no PDF.js package (offline): the PDF readers weren't compared")
+    (got,) = js["files"]
+    want = pdf_lines(pdf)
+    assert got["lines"]["meta"] == want["meta"]
+    assert got["lines"]["outline"] == want["outline"]
+    for page_js, page_py in zip(got["lines"]["pages"], want["pages"], strict=True):
+        assert [(ln["text"], ln["x0"], ln["y"], ln["size"]) for ln in page_js["lines"]] == [
+            (ln["text"], ln["x0"], ln["y"], ln["size"]) for ln in page_py["lines"]
+        ]
+        # right edges of the text (the paragraph rules use them); not the drop cap, a
+        # standard font that isn't embedded: PDF.js in Node has no data for its width
+        for a, b in zip(page_js["lines"], page_py["lines"], strict=True):
+            if a["size"] == 10:
+                assert a["x1"] == pytest.approx(b["x1"], abs=0.5)
+    assert got["book"] == py_book(extract_pdf(pdf))

@@ -58,7 +58,7 @@ struct Kind {
   uint32_t maxBytes;
 };
 const char *const kBookExts[] = {".t5b"};
-const char *const kSourceExts[] = {".epub", ".txt"};
+const char *const kSourceExts[] = {".epub", ".txt", ".pdf"};  // originals, for "Restyle"
 const char *const kMetaExts[] = {".json"};
 const char *const kFontExts[] = {".ttf", ".otf", ".woff", ".woff2"};
 const char *const kPictureExts[] = {".bin"};
@@ -69,7 +69,7 @@ constexpr uint32_t kBookMaxBytes =
     uint32_t(kPageBytes) * 4096u > (64u << 20) ? uint32_t(kPageBytes) * 4096u : 64u << 20;
 const Kind kKinds[] = {
     {"book", "/books", kBookExts, 1, kBookMaxBytes},
-    {"source", kSourceDir, kSourceExts, 2, 64u << 20},
+    {"source", kSourceDir, kSourceExts, 3, 64u << 20},
     {"meta", kSourceDir, kMetaExts, 1, 64u << 10},
     {"font", kFontDir, kFontExts, 4, 8u << 20},
     {"sleep", storage::kPicturesDir, kPictureExts, 1, uint32_t(kPageBytes)},  // at most a page
@@ -103,6 +103,7 @@ const char *mimeFor(const String &name) {
   if (name.endsWith(".json")) return "application/json";
   if (name.endsWith(".epub")) return "application/epub+zip";
   if (name.endsWith(".txt")) return "text/plain";
+  if (name.endsWith(".pdf")) return "application/pdf";
   return "application/octet-stream";
 }
 
@@ -586,7 +587,7 @@ void handleDelete() {
   if (!storage::files().exists(path)) return sendError(404, "no such book");
   if (!storage::files().remove(path)) return sendError(500, "could not delete");
   const String stem = stemOf(path);
-  for (const char *ext : {".epub", ".txt", ".json"}) {
+  for (const char *ext : {".epub", ".txt", ".pdf", ".json"}) {
     storage::files().remove(String(kSourceDir) + "/" + stem + ext);
   }
   storage::writeMarks(stem, PageList());
