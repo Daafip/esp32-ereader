@@ -49,15 +49,15 @@ Diagnostic sketches for the T5-2.13 hardware checkpoints (\`docs/checkpoints.md\
 \`t5-panel_tester-$v.bin\`, \`t5-button_test-$v.bin\`, \`t5-sd_test-$v.bin\`,
 \`t5-calibration-$v.bin\`; for the FireBeetle 7.5": \`firebeetle-75-test-$v.bin\`.
 
-Books: drop an EPUB on the reader's Wi-Fi page (it typesets for the reader's screen),
-or \`pixi run prep book.epub\` (\`--screen 4.7in\` for the 4.7" readers, \`7.5in\` or
+Books: drop an EPUB, TXT or PDF (with text) on the reader's Wi-Fi page (it typesets for
+the reader's screen; a PDF needs internet for PDF.js), or \`pixi run prep book.epub\` (\`--screen 4.7in\` for the 4.7" readers, \`7.5in\` or
 \`7.5in-landscape\` for the FireBeetle). Since 2.0.0 books are compressed (\`.t5b\`
 version 2, about 5 times smaller): they need firmware 2.0.0 or later, and older books
 still open (\`prep --uncompressed\` makes books for 1.x firmware). A FireBeetle without a
 card keeps its books in its flash, room for about 170 pages: of a bigger book the page
 sends the part you choose. See \`docs/usage.md\`.
 
-**Book server for Home Assistant:** the add-on *T5 book server* keeps your EPUB library
+**Book server for Home Assistant:** the add-on *T5 book server* keeps your EPUB/PDF library
 and typesets it per profile (screen, font, size), set in Home Assistant; the reader
 downloads books itself over the home Wi-Fi, Menu → Book server (books too big for it
 come in parts that fit). In Home Assistant: Settings → Add-ons → Add-on store → ⋮ →

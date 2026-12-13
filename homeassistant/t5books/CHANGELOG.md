@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.0
+
+- PDFs with text in the library folder: listed with the title and author from the PDF,
+  and reflowed like an EPUB (running headers and page numbers out, paragraphs, chapters
+  at the bookmarks). Not for scans or two-column documents.
+
 ## 2.3.0
 
 - A book in parts now comes with the whole book's contents (`toc` records), so a part

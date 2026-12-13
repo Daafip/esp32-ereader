@@ -357,7 +357,7 @@ carries both; the chapter is used when both copies have as many contents entries
 Open for David: always ask before the page jumps (built so), or go forward without asking
 as KOReader can; the broker password in the settings backup (built so, as the Wi-Fi's).
 
-## Phase 16 — Charging indicator (2026-12-13)
+## Phase 16 — Charging indicator (2026-12-13, release 2.4.0)
 
 David: "add a charging indicator. when charging update the charging state every 3min."
 
@@ -373,7 +373,7 @@ reader can't see the cable go in (nothing wakes it), so the bolt comes at the ne
 - [x] `docs/usage.md`, `docs/checkpoints.md` → "Charging indicator", `docs/hardware-m5paper.md`
 - [ ] 🧑 On the boards: does the bolt come and go as it should, and are the thresholds right (`docs/checkpoints.md` → "Charging indicator")
 
-## Phase 17 — PDFs with text (2026-12-13)
+## Phase 17 — PDFs with text (2026-12-13, release 2.4.0)
 
 David: "explore what the possibilities are for pdf support from the browser", then: "pdf
 with text, no scans, internet is acceptable, commandline yes", then "implement". So:
@@ -397,7 +397,7 @@ than the T5-2.13's or FireBeetle's free flash, so the page loads it from GitHub 
 - [x] Book server: `.pdf` in the library (title and authors from the PDF), `pdf` in `code_id()`, pdfminer.six in the add-on's requirements and `pyproject.toml`; pixi env: `pdfminer.six`
 - [x] Tests: `test_pdf.py` (reflow cases with their expected book, reading a PDF drawn by `tests/pdfwriter.py`, CLI, library, the pin against npm's package), parity in `test_webport.py`, dev server, the page in headless Chromium (`test_page_reads_a_pdf_with_pdfjs_and_uploads_it`). Firmware +5.5 KB (T5-2.13 86.7 %)
 - [x] Docs: `usage.md` ("PDFs"), `book-server.md`, the add-on's `DOCS.md` and option texts, README, CLAUDE.md
-- [ ] Release 2.4.0 (`FW_VERSION`, the add-on's version and CHANGELOG): the reader's page has PDF support only from then on; PDF.js reaches Pages with the next installer.yml or release run
+- [x] Release 2.4.0 (2026-12-13): the reader's page has PDF support from this version on; release.yml puts PDF.js on Pages
 - [ ] 🧑 Your own PDFs on the phone, from the reader's page on the home Wi-Fi (`docs/checkpoints.md` → "PDFs")
 - [ ] Later, if wanted: two columns (papers), footnotes, PDF page pictures for the 7.5"/4.7" (comics, maths)
 
